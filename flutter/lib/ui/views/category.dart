@@ -2,6 +2,51 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../model/appstate.dart';
 import '../../model/category.dart';
+import '../widgets/category.dart';
+import '../widgets/section.dart';
+import 'settings.dart';
+
+class CategoryView extends StatefulWidget {
+  const CategoryView({super.key});
+
+  @override
+  State<CategoryView> createState() => _CategoryViewState();
+}
+
+class _CategoryViewState extends State<CategoryView> {
+  var isHover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    var state = context.watch<AppState>();
+    var categories = state.categories;
+
+    return Section(title: 'Categories',
+      onBack: () => { state.setCurrentView(const SettingsView()) },
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        direction: Axis.horizontal,
+        children: categories.map((x) {
+          return CategoryWidget(name: x.name);
+        }).toList(),
+      ),
+      trailing: Padding(
+        padding: const EdgeInsets.all(10),
+        child: TextButton(
+          child: const Text('Add Category', style: TextStyle(fontSize: 18)),
+          style: ButtonStyle(
+            backgroundColor: WidgetStateProperty.all(Colors.green),
+            foregroundColor: WidgetStateProperty.all(Colors.white),
+          ),
+          onPressed: () => showDialog<String>(context: context,
+            builder: (dialogContext) => CategoryCreateView(),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class CategoryCreateView extends StatefulWidget {
   const CategoryCreateView({super.key});
@@ -113,6 +158,7 @@ void addCategory(BuildContext context, AppState state, String name) {
   }
 }
 
+// TODO: Finish edit category dialog view
 class CategoryEditView extends StatelessWidget {
   const CategoryEditView({super.key, this.category});
 
