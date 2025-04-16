@@ -6,7 +6,7 @@ use crate::errors;
 
 /// Used during posts to create a new user
 #[derive(Debug, Deserialize, Serialize, sqlx::FromRow)]
-pub(crate) struct NewUser {
+pub(crate) struct CreateUser {
     pub(crate) name: String,
 }
 
@@ -96,10 +96,10 @@ pub(crate) async fn fetch_all(db: &SqlitePool) -> errors::Result<Vec<User>> {
 /// - error on not found
 /// - error on other SQL errors
 pub(crate) async fn update(db: &SqlitePool, id: i64, name: &str) -> errors::Result<()> {
-  let db_user = fetch_by_id(db, id).await?;
+  let user = fetch_by_id(db, id).await?;
 
   // Update user name if changed
-  if db_user.name != name {
+  if user.name != name {
     validate_name_given(&name)?;
 
     // Update user in database
