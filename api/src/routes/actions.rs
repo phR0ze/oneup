@@ -8,7 +8,7 @@ use crate::{state, model, routes::Json, errors::Error};
 pub async fn create(State(state): State<Arc<state::State>>,
   Json(action): Json<model::CreateAction>) -> Result<impl IntoResponse, Error>
 {
-  let id = model::action::insert(state.db(), &action.name).await?;
+  let id = model::action::insert(state.db(), &action.desc, action.value).await?;
   let action = model::action::fetch_by_id(state.db(), id).await?;
 
   Ok((StatusCode::CREATED, Json(serde_json::json!(action))))
@@ -38,7 +38,7 @@ pub async fn get_by_id(State(state): State<Arc<state::State>>,
 pub async fn update_by_id(State(state): State<Arc<state::State>>,
   Json(action): Json<model::UpdateAction>) -> Result<impl IntoResponse, Error>
 {
-  Ok(Json(model::action::update_by_id(state.db(), action.id, &action.name).await?))
+  Ok(Json(model::action::update_by_id(state.db(), action.id, action.desc.as_deref(), action.value).await?))
 }
 
 /// Delete specific action by id
@@ -65,7 +65,7 @@ mod tests {
   async fn test_delete_by_id() {
     let state = state::test().await;
     let action1 = "action1";
-    let id = model::action::insert(state.db(), action1).await.unwrap();
+    let id = model::action::insert(state.db(), action1, None).await.unwrap();
 
     let req = Request::builder().method(Method::DELETE)
       .uri(format!("/actions/{}", id))
@@ -86,23 +86,23 @@ mod tests {
     let action2 = "action2";
 
     // Create Action
-    let id = model::action::insert(state.db(), action1).await.unwrap();
+    let id = model::action::insert(state.db(), action1, None).await.unwrap();
     let action = model::action::fetch_by_id(state.db(), id).await.unwrap();
-    assert_eq!(action.name, action1);
+    assert_eq!(action.desc, action1);
 
     // Now update Action
     let req = Request::builder().method(Method::PUT)
       .uri(format!("/actions/{}", id))
       .header("content-type", "application/json")
       .body(Body::from(serde_json::to_vec(&serde_json::json!(
-          model::UpdateAction { id: id, name: format!("{action2}") })
+          model::UpdateAction { id: id, desc: Some(format!("{action2}")), value: None })
       ).unwrap())).unwrap();
     let res = routes::init(state.clone()).oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
     // Now check that the Action was updated in the DB
     let action = model::action::fetch_by_id(state.db(), id).await.unwrap();
-    assert_eq!(action.name, action2);
+    assert_eq!(action.desc, action2);
   }
 
   #[tokio::test]
@@ -110,8 +110,9 @@ mod tests {
     let state = state::test().await;
     let action1 = "action1";
     let action2 = "action2";
-    model::action::insert(state.db(), action2).await.unwrap();
-    model::action::insert(state.db(), action1).await.unwrap();
+    model::action::insert(state.db(), action2, None).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    model::action::insert(state.db(), action1, Some(2)).await.unwrap();
 
     let req = Request::builder().method(Method::GET)
       .uri("/actions").header("content-type", "application/json")
@@ -122,14 +123,19 @@ mod tests {
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let actions: Vec<model::Action> = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(actions.len(), 3);
-    assert_eq!(actions[0].name, "Default");
     assert_eq!(actions[0].id, 1);
-    assert_eq!(actions[1].name, action1);
+    assert_eq!(actions[0].desc, "Default");
+    assert_eq!(actions[0].value, 0);
+
     assert_eq!(actions[1].id, 3);
+    assert_eq!(actions[1].desc, action1);
+    assert_eq!(actions[1].value, 2);
     assert!(actions[1].created_at <= chrono::Local::now());
     assert!(actions[1].updated_at <= chrono::Local::now());
-    assert_eq!(actions[2].name, action2);
+
     assert_eq!(actions[2].id, 2);
+    assert_eq!(actions[2].desc, action2);
+    assert_eq!(actions[2].value, 0);
     assert!(actions[2].created_at <= chrono::Local::now());
     assert!(actions[2].updated_at <= chrono::Local::now());
   }
@@ -138,7 +144,7 @@ mod tests {
   async fn test_get_by_id_success() {
     let state = state::test().await;
     let action1 = "action1";
-    let id = model::action::insert(state.db(), action1).await.unwrap();
+    let id = model::action::insert(state.db(), action1, None).await.unwrap();
 
     let req = Request::builder().method(Method::GET)
       .uri(format!("/actions/{}", id))
@@ -149,7 +155,7 @@ mod tests {
     assert_eq!(res.status(), StatusCode::OK);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let action: model::Action = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(action.name, action1);
+    assert_eq!(action.desc, action1);
     assert_eq!(action.id, 2);
     assert!(action.created_at <= chrono::Local::now());
     assert!(action.updated_at <= chrono::Local::now());
@@ -166,7 +172,7 @@ mod tests {
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let action: model::Action = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(action.id, 2);
-    assert_eq!(action.name, action1);
+    assert_eq!(action.desc, action1);
     assert!(action.created_at <= chrono::Local::now());
     assert!(action.updated_at <= chrono::Local::now());
   }
@@ -177,7 +183,7 @@ mod tests {
     let state = state::test().await;
 
     // Create the action for the first time
-    model::action::insert(state.db(), action1).await.unwrap();
+    model::action::insert(state.db(), action1, None).await.unwrap();
 
     // Now attempt to create the same Action again
     let res = create_action_req(state, action1).await;
@@ -188,14 +194,14 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn test_create_failure_no_name_given() {
+  async fn test_create_failure_no_desc_given() {
     let state = state::test().await;
 
-    // Attempt to create a Action with no name
+    // Attempt to create a Action with no desc
     let req = Request::builder().method(Method::POST)
       .uri("/actions").header("content-type", "application/json")
       .body(Body::from(serde_json::to_vec(&serde_json::json!(
-        model::CreateAction { name: "".to_string() }
+        model::CreateAction { desc: "".to_string(), value: None }
       )).unwrap())).unwrap();
 
     // Spin up the server and send the request
@@ -205,7 +211,7 @@ mod tests {
     assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let simple: model::Simple = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(simple.message, "Action name value is required");
+    assert_eq!(simple.message, "Action desc value is required");
   }
 
   #[tokio::test]
@@ -243,11 +249,11 @@ mod tests {
   }
 
   // Helper function to create a Action request
-  async fn create_action_req(state: Arc::<state::State>, name: &str) -> Response<Body> {
+  async fn create_action_req(state: Arc::<state::State>, desc: &str) -> Response<Body> {
     let req = Request::builder().method(Method::POST)
       .uri("/actions").header("content-type", "application/json")
       .body(Body::from(serde_json::to_vec(&serde_json::json!(
-        model::CreateAction { name: format!("{name}") }
+        model::CreateAction { desc: format!("{desc}"), value: None }
       )).unwrap())).unwrap();
 
     routes::init(state).oneshot(req).await.unwrap()
