@@ -115,9 +115,11 @@ class _ServerViewState extends State<ServerView> {
   }
 }
 
-// TODO: Update the server address in the app state
 void updateApiValues(BuildContext context, AppState state, String address, String token) {
-  if (!utils.notEmpty(context, token)) {
+  if (address.isEmpty) {
+    utils.showSnackBarFailure(context, 'Server address cannot be empty');
     return;
   }
+  state.updateApiAddress(address);
+  utils.showSnackBarSuccess(context, 'Server address saved');
 }

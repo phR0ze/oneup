@@ -18,6 +18,14 @@
     pkgs = import nixpkgs {
       inherit system;
       config.allowUnfree = true;
+      config.android_sdk.accept_license = true;
+    };
+
+    androidSdk = pkgs.androidenv.composeAndroidPackages {
+      platformVersions = [ "36" ];
+      buildToolsVersions = [ "36.0.0" ];
+      includeSystemImages = false;
+      includeEmulator = false;
     };
 
     # Run: `nix build .#oneup`
@@ -108,6 +116,10 @@
         gtk3
         pcre2
         util-linux.dev
+
+        # Android build dependencies
+        jdk17
+        androidSdk.androidsdk
       ];
 
       # Set flutter and dart SDK locations to get correct versions
@@ -120,6 +132,43 @@
 
       # Launch VSCode in the dev shell
       shellHook = ''
+        # The Nix store is read-only, so Android tools can't write license acceptance files
+        # there. We create a writable SDK directory at ~/.local/share/android-sdk that
+        # symlinks all Nix SDK components but uses a real (writable) licenses/ directory.
+        NIX_SDK="${androidSdk.androidsdk}/libexec/android-sdk"
+        WRITABLE_SDK="$HOME/.local/share/android-sdk"
+
+        # Rebuild the symlink farm if the Nix SDK path has changed (e.g. after flake update)
+        if [ "$(readlink "$WRITABLE_SDK/.nix-sdk-source" 2>/dev/null)" != "$NIX_SDK" ]; then
+          echo "Updating Android SDK wrapper at $WRITABLE_SDK..."
+          rm -rf "$WRITABLE_SDK"
+          mkdir -p "$WRITABLE_SDK"
+          for item in "$NIX_SDK"/*; do
+            name=$(basename "$item")
+            if [ "$name" != "licenses" ]; then
+              ln -sf "$item" "$WRITABLE_SDK/$name"
+            fi
+          done
+          ln -sf "$NIX_SDK" "$WRITABLE_SDK/.nix-sdk-source"
+        fi
+
+        # Ensure licenses/ is a real writable directory (not a symlink to the store)
+        if [ -L "$WRITABLE_SDK/licenses" ]; then
+          rm "$WRITABLE_SDK/licenses"
+        fi
+        mkdir -p "$WRITABLE_SDK/licenses"
+
+        # Pre-accept standard Android SDK licenses so flutter doctor is satisfied
+        # These SHA-1 hashes are the canonical values checked by sdkmanager/flutter doctor
+        printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" \
+          > "$WRITABLE_SDK/licenses/android-sdk-license"
+        printf "84831b9409646a918e30573bab4c9c91346d8abd\nd975f751698a77b662f1254ddbeed3901e976f5a" \
+          > "$WRITABLE_SDK/licenses/android-sdk-preview-license"
+
+        export ANDROID_HOME="$WRITABLE_SDK"
+        export ANDROID_SDK_ROOT="$WRITABLE_SDK"
+        export PATH="$WRITABLE_SDK/platform-tools:$PATH"
+
         echo "Launch VSCode for flutter or server with 'code flutter' or 'code server'"
       '';
     };

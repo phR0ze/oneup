@@ -42,7 +42,7 @@ class Api {
   }
 
   // Get the base URL
-  String get baseUrl => _baseUrl!;
+  String get baseUrl => _dio.options.baseUrl;
 
   // Set the access token for the current dio instance
   void _setAccessToken() {

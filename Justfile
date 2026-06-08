@@ -29,6 +29,12 @@ _bin:
     @echo "{{cyan}}:: Building the rust binary for dockerization...{{nc}}"
     nix build .#bin
 
+# Build flutter Android APK (debug)
+android:
+    @echo "{{cyan}}:: Building flutter Android APK (debug)...{{nc}}"
+    cd flutter && flutter build apk --debug
+    @echo " > APK at {{cyan}}flutter/build/app/outputs/flutter-apk/app-debug.apk{{nc}}"
+
 # Build flutter web app (release mode) and stage to server/web
 flutter:
     @echo "{{cyan}}:: Building flutter web app (release mode)...{{nc}}"
@@ -65,6 +71,10 @@ run target='':
         echo "{{cyan}}:: Running flutter dev server with hot reload in Chrome...{{nc}}"
         cd flutter && flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8080
         ;;
+      dev-android)
+        echo "{{cyan}}:: Running flutter on connected Android device...{{nc}}"
+        cd flutter && flutter run -d android
+        ;;
       dev-mobile)
         echo "{{cyan}}:: Running flutter Linux desktop at mobile size (345x673)...{{nc}}"
         cd flutter && ONEUP_MOBILE=1 flutter run -d linux
@@ -75,7 +85,7 @@ run target='':
         ;;
       *)
         echo "Unknown target: {{target}}"
-        echo "Usage: just run [dev-server|dev-chrome|dev-mobile]"
+        echo "Usage: just run [dev-server|dev-chrome|dev-android|dev-mobile]"
         exit 1
         ;;
     esac

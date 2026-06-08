@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:oneup/const.dart';
 import 'package:oneup/model/apierr.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../model/api_action.dart';
 import '../model/category.dart';
 import '../model/points.dart';
@@ -12,7 +13,25 @@ import '../utils/utils.dart';
 import 'api.dart';
 
 class AppState extends ChangeNotifier {
-  final Api _api = Api(baseUrl: 'http://localhost:8080');
+  static const _serverUrlKey = 'server_url';
+  static const _defaultUrl = 'http://localhost:8080';
+
+  late Api _api;
+
+  AppState() {
+    _api = Api(baseUrl: _defaultUrl);
+    _loadSavedServerUrl();
+  }
+
+  Future<void> _loadSavedServerUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_serverUrlKey);
+    if (saved != null && saved.isNotEmpty) {
+      _api = Api(baseUrl: saved);
+      notifyListeners();
+    }
+  }
+
   Widget currentView = const RangeView(range: Range.today);
 
   // Avatar selection (index into Const.avatarOptions)
@@ -41,8 +60,11 @@ class AppState extends ChangeNotifier {
   // Get the API address
   String get apiAddress => _api.baseUrl;
 
-  // Update the API address
-  void updateApiAddress(String address) {
+  // Update the API address and persist it
+  Future<void> updateApiAddress(String address) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_serverUrlKey, address);
+    _api = Api(baseUrl: address);
     notifyListeners();
   }
 
