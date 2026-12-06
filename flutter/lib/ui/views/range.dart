@@ -165,16 +165,22 @@ class RangeView extends StatelessWidget {
                         itemBuilder: (_, index) {
                   var (user, points) = sortedUsers[index];
 
-                  // Group points by action and sum their values
-                  var groupedPoints = <String, int>{};
+                  // Group points by action and sign, summing each group, so an action with
+                  // both positive and negative points shows two pills rather than a net value
+                  var groupedPoints = <(String, bool), int>{};
                   for (var point in points) {
                     var actionDesc = actions.firstWhere((a) => a.id == point.actionId).desc;
-                    groupedPoints[actionDesc] = (groupedPoints[actionDesc] ?? 0) + point.value;
+                    var key = (actionDesc, point.value < 0);
+                    groupedPoints[key] = (groupedPoints[key] ?? 0) + point.value;
                   }
 
-                  // Sort the grouped points by action description (case-insensitive)
+                  // Sort by action description (case-insensitive), positive pill before negative
                   var sortedGroupedPoints = groupedPoints.entries.toList()
-                    ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+                    ..sort((a, b) {
+                      var byDesc = a.key.$1.toLowerCase().compareTo(b.key.$1.toLowerCase());
+                      if (byDesc != 0) return byDesc;
+                      return (a.key.$2 ? 1 : 0).compareTo(b.key.$2 ? 1 : 0);
+                    });
 
                   // Also calculate the sum of positive and negative points for the user
                   var pos_total = points.where((x) => (x).value > 0).fold(0, (a, v) => a + (v).value);
@@ -199,7 +205,9 @@ class RangeView extends StatelessWidget {
                         runSpacing: 10,
                         direction: Axis.horizontal,
                         children: sortedGroupedPoints.map((entry) =>
-                          widget.ActionWidget(desc: entry.key, points: entry.value, mobile: mobile)
+                          widget.ActionWidget(
+                            key: ValueKey(entry.key),
+                            desc: entry.key.$1, points: entry.value, mobile: mobile)
                         ).toList(),
                       )
                     : null;
