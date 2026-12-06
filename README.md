@@ -67,6 +67,24 @@ $ just run
    $ just publish
    ```
 
+### Build Android app
+Requires Android 14 or newer. Run from the [NixOS Dev Shell](#nixos-dev-shell), which provides the
+Android SDK, NDK and JDK.
+
+1. Build the APK at `flutter/build/app/outputs/flutter-apk/app-release.apk`
+   ```bash
+   $ just android            # or: just android debug
+   ```
+
+2. Install it on a USB-connected device with USB debugging enabled
+   ```bash
+   $ just android-install    # or: just android-install debug
+   ```
+
+3. In the app go to Settings → Server and set the server address, e.g. `http://192.168.x.x:8080`
+
+Release builds are currently signed with the Android debug key, which is fine for sideloading.
+
 ### Deploy with Nix
 Deploy using the NixOS OCI container module from [nixos-config](https://github.com/phR0ze/nixos-config/blob/main/options/services/oci/oneup).
 The module creates a dedicated user, an isolated podman network, and a persistent data directory at

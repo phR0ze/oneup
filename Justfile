@@ -29,11 +29,17 @@ _bin:
     @echo "{{cyan}}:: Building the rust binary for dockerization...{{nc}}"
     nix build .#bin
 
-# Build flutter Android APK (debug)
-android:
-    @echo "{{cyan}}:: Building flutter Android APK (debug)...{{nc}}"
-    cd flutter && flutter build apk --debug
-    @echo " > APK at {{cyan}}flutter/build/app/outputs/flutter-apk/app-debug.apk{{nc}}"
+# Build flutter Android APK: just android [release|debug]
+android mode='release':
+    @[[ "{{mode}}" =~ ^(release|debug)$ ]] || { echo "{{red}}Unknown mode: {{mode}} (use release or debug){{nc}}"; exit 1; }
+    @echo "{{cyan}}:: Building flutter Android APK ({{mode}})...{{nc}}"
+    cd flutter && flutter build apk --{{mode}}
+    @echo " > APK at {{cyan}}flutter/build/app/outputs/flutter-apk/app-{{mode}}.apk{{nc}}"
+
+# Build and install the APK on the USB-connected device: just android-install [release|debug]
+android-install mode='release': (android mode)
+    @echo "{{cyan}}:: Installing Android APK ({{mode}}) on connected device...{{nc}}"
+    adb install -r flutter/build/app/outputs/flutter-apk/app-{{mode}}.apk
 
 # Build flutter web app (release mode) and stage to server/web
 flutter:
@@ -59,7 +65,7 @@ publish:
     podman tag oneup ghcr.io/phr0ze/oneup:latest
     podman push ghcr.io/phr0ze/oneup:latest
 
-# Run the app: just run [dev-server|dev-chrome|dev-mobile] (no arg runs docker image)
+# Run the app: just run [dev-server|dev-chrome|dev-android|dev-mobile] (no arg runs docker image)
 run target='':
     #!/usr/bin/env bash
     case "{{target}}" in
@@ -73,7 +79,8 @@ run target='':
         ;;
       dev-android)
         echo "{{cyan}}:: Running flutter on connected Android device...{{nc}}"
-        cd flutter && flutter run -d android
+        serial=$(adb get-serialno 2>/dev/null) || { echo "{{red}}No single Android device connected (see 'adb devices'){{nc}}"; exit 1; }
+        cd flutter && flutter run -d "$serial"
         ;;
       dev-mobile)
         echo "{{cyan}}:: Running flutter Linux desktop at mobile size (345x673)...{{nc}}"
