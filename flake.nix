@@ -6,8 +6,8 @@
 # - [longer explanation](https://discourse.nixos.org/t/use-buildinputs-or-nativebuildinputs-for-nix-shell/8464)
 {
   inputs = {
-    # nixos-unstable from 2026.03.24
-    nixpkgs.url = "github:nixos/nixpkgs/46db2e09e1d3f113a13c0d7b81e2f221c63b8ce9";
+    # nixos-unstable from 2026.10.30 (matches NixOS system pin)
+    nixpkgs.url = "github:nixos/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
     # flake-utils from 2024.11.13
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
     # include generated files being ignored by .gitignore.
@@ -22,8 +22,14 @@
     };
 
     androidSdk = pkgs.androidenv.composeAndroidPackages {
-      platformVersions = [ "36" ];
+      # 36 is Flutter's default compile/target SDK; 35 is required by the jni plugin
+      platformVersions = [ "35" "36" ];
       buildToolsVersions = [ "36.0.0" ];
+      # Native plugin builds (e.g. jni via shared_preferences_android) need the NDK version
+      # Flutter pins (flutter.ndkVersion) and CMake
+      includeNDK = true;
+      ndkVersions = [ "28.2.13676358" ];
+      cmakeVersions = [ "3.22.1" ];
       includeSystemImages = false;
       includeEmulator = false;
     };
@@ -108,7 +114,7 @@
         sqlx-cli              # SQLx command line tool
 
         # Flutter dependencies
-        flutter         # Flutter 3.32 or newer
+        flutter         # Flutter 3.47 or newer
 
         # Flutter Linux desktop dependencies
         cmake

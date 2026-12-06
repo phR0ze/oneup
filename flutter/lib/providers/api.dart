@@ -22,13 +22,12 @@ class ApiRes<T, E> {
 
 class Api {
   final Dio _dio;
-  final String? _baseUrl;
   String? _accessToken;
   int? _accessTokenExpiresAt; // Expiry time in seconds since epoch
 
   // Constructor
   Api({ String? baseUrl })
-   : _baseUrl = baseUrl, _dio = Dio()
+   : _dio = Dio()
   {
     if (kIsWeb) {
       const apiBase = String.fromEnvironment('API_BASE_URL', defaultValue: '');
