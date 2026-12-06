@@ -71,7 +71,7 @@ $ just run
 Requires Android 14 or newer. Run from the [NixOS Dev Shell](#nixos-dev-shell), which provides the
 Android SDK, NDK and JDK.
 
-1. Build the APK at `flutter/build/app/outputs/flutter-apk/app-release.apk`
+1. Build the APK, which is copied to `build/oneup-release.apk` (or `build/oneup-debug.apk`)
    ```bash
    $ just android            # or: just android debug
    ```

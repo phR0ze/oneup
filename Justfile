@@ -34,12 +34,14 @@ android mode='release':
     @[[ "{{mode}}" =~ ^(release|debug)$ ]] || { echo "{{red}}Unknown mode: {{mode}} (use release or debug){{nc}}"; exit 1; }
     @echo "{{cyan}}:: Building flutter Android APK ({{mode}})...{{nc}}"
     cd flutter && flutter build apk --{{mode}}
-    @echo " > APK at {{cyan}}flutter/build/app/outputs/flutter-apk/app-{{mode}}.apk{{nc}}"
+    @mkdir -p build
+    @cp flutter/build/app/outputs/flutter-apk/app-{{mode}}.apk build/oneup-{{mode}}.apk
+    @echo " > APK at {{cyan}}build/oneup-{{mode}}.apk{{nc}}"
 
 # Build and install the APK on the USB-connected device: just android-install [release|debug]
 android-install mode='release': (android mode)
     @echo "{{cyan}}:: Installing Android APK ({{mode}}) on connected device...{{nc}}"
-    adb install -r flutter/build/app/outputs/flutter-apk/app-{{mode}}.apk
+    adb install -r build/oneup-{{mode}}.apk
 
 # Build flutter web app (release mode) and stage to server/web
 flutter:

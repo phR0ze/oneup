@@ -1,4 +1,5 @@
 # App specific
+/build/
 **/sqlite.db*
 **/*.mwb.bak
 
