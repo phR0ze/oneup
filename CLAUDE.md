@@ -42,13 +42,16 @@ dart run build_runner watch    # Watch and regenerate on change
 
 ### Full Stack Build & Deployment
 ```bash
-make flutter     # Build Flutter web and copy to server/web/
-make bin         # Build Rust binary only
-make fs          # Build filesystem layout for Docker
-make image       # Build Docker image via Nix
-make run         # Run Docker container (SQLite volume at /app/data)
-make publish     # Push image to ghcr.io/phr0ze/oneup
-make clean       # Remove build artifacts
+just                         # List available commands
+just build web               # Build Flutter web and copy to server/web/ (alias: flutter)
+just build android [debug]   # Build Android APK (release default) to build/oneup-<mode>.apk
+just build bin               # Build Rust binary only
+just build fs                # Build filesystem layout for Docker
+just build image             # Build Docker image via Nix and load into podman
+just install android [debug] # Build and install APK on the USB-connected device
+just run [server|chrome|android|mobile|image]  # Run dev targets or the Docker container
+just publish                 # Push image to ghcr.io/phr0ze/oneup
+just clean [build|images]    # Remove build output or dangling images
 ```
 
 ### Database
@@ -114,10 +117,10 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 
 ## Environment Variables (Runtime)
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `IP` | `0.0.0.0` | Bind address |
-| `PORT` | `8080` | Listen port |
-| `DATABASE_URL` | `sqlite:///app/data/sqlite.db` | SQLite path |
-| `WEB_APP_DIR` | `./web` | Flutter web build directory |
-| `RUST_LOG` | `info` | Log level (debug, info, warn, error) |
+| Variable       | Default                        | Purpose                              |
+| -------------- | ------------------------------ | ------------------------------------ |
+| `IP`           | `0.0.0.0`                      | Bind address                         |
+| `PORT`         | `8080`                         | Listen port                          |
+| `DATABASE_URL` | `sqlite:///app/data/sqlite.db` | SQLite path                          |
+| `WEB_APP_DIR`  | `./web`                        | Flutter web build directory          |
+| `RUST_LOG`     | `info`                         | Log level (debug, info, warn, error) |

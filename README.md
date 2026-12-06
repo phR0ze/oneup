@@ -46,13 +46,13 @@ the type of deployment they would like: local storage or using backend server fo
 
 ### Build docker image
 ```bash
-$ just flutter
-$ just image
+$ just build web
+$ just build image
 ```
 
 ### Run docker image
 ```bash
-$ just run
+$ just run image
 ```
 
 ### Publish docker image
@@ -62,8 +62,8 @@ $ just run
 
 3. Build and publish the image
    ```bash
-   $ just flutter
-   $ just image
+   $ just build web
+   $ just build image
    $ just publish
    ```
 
@@ -73,12 +73,12 @@ Android SDK, NDK and JDK.
 
 1. Build the APK, which is copied to `build/oneup-release.apk` (or `build/oneup-debug.apk`)
    ```bash
-   $ just android            # or: just android debug
+   $ just build android            # or: just build android debug
    ```
 
 2. Install it on a USB-connected device with USB debugging enabled
    ```bash
-   $ just android-install    # or: just android-install debug
+   $ just install android          # or: just install android debug
    ```
 
 3. In the app go to Settings → Server and set the server address, e.g. `http://192.168.x.x:8080`
@@ -142,11 +142,11 @@ Start Claude from the `~/Projects/oneup` directory
 
 1. Set up a new shell to run the server
    1. First [NixOS Dev Shell](#nixos-dev-shell)
-   2. Run: `just run dev-server`
+   2. Run: `just run server`
 
 2. Set up a new shell to run the UI in Chrome
    1. First [NixOS Dev Shell](#nixos-dev-shell)
-   2. Run: `just run dev-chrome`
+   2. Run: `just run chrome`
 
 ### VSCode Rust API
 Start vscode to work on the API with:
