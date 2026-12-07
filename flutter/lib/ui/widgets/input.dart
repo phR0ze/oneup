@@ -11,6 +11,7 @@ class InputView extends StatefulWidget {
     required this.buttonName,
     required this.onSubmit,
     this.obscureText = false,
+    this.hintText,
     this.inputLabel2,
     this.obscureText2 = false,
     this.initialValue,
@@ -36,6 +37,9 @@ class InputView extends StatefulWidget {
 
   /// The [obscureText] flag to obscure the text input
   final bool obscureText;
+
+  /// The optional [hintText] for the first input field, defaults to [inputLabel]
+  final String? hintText;
 
   /// The optional [inputLabel2] for the second input field
   final String? inputLabel2;
@@ -141,7 +145,7 @@ class _InputViewState extends State<InputView> {
                       labelText: widget.inputLabel,
                       labelStyle: TextStyle(color: Colors.black),
                       hintStyle: TextStyle(color: Colors.black45),
-                      hintText: widget.inputLabel,
+                      hintText: widget.hintText ?? widget.inputLabel,
                       border: const OutlineInputBorder(),
                     ),
                     onSubmitted: (_) => _handleSubmit(),
