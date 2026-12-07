@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:oneup/const.dart';
 import 'package:oneup/model/apierr.dart';
@@ -12,15 +14,24 @@ import '../ui/views/range.dart';
 import '../utils/utils.dart';
 import 'api.dart';
 
+/// Whether the app knows which server to talk to yet
+enum ServerStatus { loading, unconfigured, ready }
+
 class AppState extends ChangeNotifier {
   static const _serverUrlKey = 'server_url';
   static const _defaultUrl = 'http://localhost:8080';
 
   late Api _api;
 
+  // The web build is served by the server itself and uses relative URLs, so it never needs setup
+  ServerStatus _serverStatus = kIsWeb ? ServerStatus.ready : ServerStatus.loading;
+  ServerStatus get serverStatus => _serverStatus;
+
   AppState() {
     _api = Api(baseUrl: _defaultUrl);
-    _loadSavedServerUrl();
+    if (!kIsWeb) {
+      _loadSavedServerUrl();
+    }
   }
 
   Future<void> _loadSavedServerUrl() async {
@@ -28,7 +39,36 @@ class AppState extends ChangeNotifier {
     final saved = prefs.getString(_serverUrlKey);
     if (saved != null && saved.isNotEmpty) {
       _api = Api(baseUrl: saved);
-      notifyListeners();
+      _serverStatus = ServerStatus.ready;
+    } else {
+      _serverStatus = ServerStatus.unconfigured;
+    }
+    notifyListeners();
+  }
+
+  /// Normalize a user-entered server address, defaulting to http:// when no scheme is given
+  static String normalizeServerAddress(String address) {
+    var value = address.trim();
+    while (value.endsWith('/')) {
+      value = value.substring(0, value.length - 1);
+    }
+    if (value.isNotEmpty && !value.contains('://')) {
+      value = 'http://$value';
+    }
+    return value;
+  }
+
+  /// Check that a OneUp server answers at the given address; returns an error message or null
+  Future<String?> checkServer(String address) async {
+    try {
+      final res = await Api(baseUrl: address).checkHealth();
+      return res.isError ? (res.error?.message ?? 'Server returned an error') : null;
+    } on DioException catch (e) {
+      return e.response == null
+        ? 'Could not reach $address'
+        : 'Server responded with status ${e.response?.statusCode}';
+    } catch (e) {
+      return 'Not a OneUp server at $address';
     }
   }
 
@@ -65,6 +105,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_serverUrlKey, address);
     _api = Api(baseUrl: address);
+    _serverStatus = ServerStatus.ready;
     notifyListeners();
   }
 

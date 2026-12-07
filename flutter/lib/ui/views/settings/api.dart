@@ -65,7 +65,7 @@ class _ServerViewState extends State<ServerView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              maxLength: 32,
+              maxLength: 128,
               controller: controllers[_fields.address],
               decoration: InputDecoration(
                 floatingLabelStyle: floatingLabelStyle,
@@ -116,6 +116,7 @@ class _ServerViewState extends State<ServerView> {
 }
 
 void updateApiValues(BuildContext context, AppState state, String address, String token) {
+  address = AppState.normalizeServerAddress(address);
   if (address.isEmpty) {
     utils.showSnackBarFailure(context, 'Server address cannot be empty');
     return;

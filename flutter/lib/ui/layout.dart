@@ -6,6 +6,7 @@ import '../utils/utils.dart';
 import 'views/range.dart';
 import 'views/rewards.dart';
 import 'widgets/appbar.dart' as appbar;
+import 'widgets/server_setup.dart';
 
 class Layout extends StatelessWidget {
   const Layout({super.key});
@@ -23,7 +24,9 @@ class Layout extends StatelessWidget {
         return Scaffold(
           appBar: appbar.build(context, constraints, mobile),
           drawer: mobile ? appbar.buildDrawer(context) : null,
-          body: Padding(
+          // Keep content clear of the navigation bar and display cutouts; the app bar
+          // already handles the status bar
+          body: SafeArea(top: false, child: Padding(
             // RangeView manages its own right padding on mobile so the ListView
             // widget reaches the screen edge and its scrollbar appears there.
             // All other views get the normal symmetric padding.
@@ -33,8 +36,13 @@ class Layout extends StatelessWidget {
               mobile && (view is RangeView || view is RewardsView) ? 0.0 : hPadding,
               0,
             ),
-            child: view,
-          ),
+            // Hold off on views (and their API calls) until the server address is known
+            child: switch (state.serverStatus) {
+              ServerStatus.loading => const Center(child: CircularProgressIndicator()),
+              ServerStatus.unconfigured => const ServerSetupPrompt(),
+              ServerStatus.ready => view,
+            },
+          )),
         );
       }
     );

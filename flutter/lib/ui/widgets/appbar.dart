@@ -18,7 +18,9 @@ PreferredSizeWidget build(BuildContext context, BoxConstraints constraints, bool
 
   return AppBar(
     toolbarHeight: Const.appBarHeight,
-    flexibleSpace: Column(
+    backgroundColor: Const.appBarBgColor,
+    // flexibleSpace spans the status bar too, so inset it below the system bars
+    flexibleSpace: SafeArea(bottom: false, child: Column(
       children: [
 
         // Top color strip
@@ -77,7 +79,7 @@ PreferredSizeWidget build(BuildContext context, BoxConstraints constraints, bool
         ),
 
       ],
-    ),
+    )),
   );
 }
 
@@ -89,7 +91,9 @@ PreferredSizeWidget _buildMobileAppBar(BoxConstraints constraints) {
   return AppBar(
     toolbarHeight: mobileBarHeight,
     automaticallyImplyLeading: false,
-    flexibleSpace: Column(
+    backgroundColor: Const.appBarBgColor,
+    // flexibleSpace spans the status bar too, so inset it below the system bars
+    flexibleSpace: SafeArea(bottom: false, child: Column(
       children: [
 
         // Top color strip
@@ -137,7 +141,7 @@ PreferredSizeWidget _buildMobileAppBar(BoxConstraints constraints) {
         ),
 
       ],
-    ),
+    )),
   );
 }
 
