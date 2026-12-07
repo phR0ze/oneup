@@ -79,7 +79,7 @@
         Env = [
           "IP=0.0.0.0"
           "PORT=80"
-          "RUST_LOG=debug"
+          "RUST_LOG=info"       # Debug logs request and response bodies
           "WEB_APP_DIR=/app/web"
           "DATABASE_URL=sqlite:///app/data/sqlite.db"
         ];
@@ -104,8 +104,8 @@
       ];
 
       # Build packages
-      # * By calling out both rustc and glibc here I was able to work around a GLIBC versioning 
-      #   issue I was seeing related to using rustup to install my rustc system version.
+      # * No explicit glibc: its headers would come before libstdc++'s and break C++ builds of
+      #   Flutter Linux plugins (`'stdlib.h' file not found`); the toolchain wrappers provide it
       nativeBuildInputs = with pkgs; [
         clang                 # A C language family frontend for LLVM
         lldb                  # Next gen high-performance debugger for Rust
@@ -116,7 +116,6 @@
         pkg-config            # System dependency path resolution
         cargo                 # Rust build tooling
         rustc                 # Ensure we have Rust 1.86 or newer available
-        glibc                 # System dependency for SQLx macros
         sqlx-cli              # SQLx command line tool
 
         # Flutter dependencies
@@ -126,6 +125,7 @@
         cmake
         ninja
         gtk3
+        libsecret             # Keyring for flutter_secure_storage's device token
         pcre2
         util-linux.dev
 

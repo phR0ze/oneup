@@ -1,11 +1,13 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:oneup/const.dart';
 import 'package:oneup/model/apierr.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../model/api_action.dart';
 import '../model/category.dart';
+import '../model/device.dart';
 import '../model/points.dart';
 import '../model/reward.dart';
 import '../model/role.dart';
@@ -14,46 +16,128 @@ import '../ui/views/range.dart';
 import '../utils/utils.dart';
 import 'api.dart';
 
-/// Whether the app knows which server to talk to yet
+/// Whether the app can talk to its server yet
+/// - unconfigured: no server address, or the server requires pairing and this device isn't paired
 enum ServerStatus { loading, unconfigured, ready }
 
 class AppState extends ChangeNotifier {
   static const _serverUrlKey = 'server_url';
+  static const _deviceNameKey = 'device_name';
+  static const _deviceTokenKey = 'device_token';
+  static const _deviceCookieKey = 'device_cookie';
   static const _defaultUrl = 'http://localhost:8080';
+
+  // Apps keep their device token in the platform keystore (Android Keystore, libsecret). Browsers
+  // never see theirs: the server keeps it in an HttpOnly cookie, and only a "paired" flag is saved.
+  static const _secureStorage = FlutterSecureStorage();
 
   late Api _api;
 
-  // The web build is served by the server itself and uses relative URLs, so it never needs setup
-  ServerStatus _serverStatus = kIsWeb ? ServerStatus.ready : ServerStatus.loading;
+  ServerStatus _serverStatus = ServerStatus.loading;
   ServerStatus get serverStatus => _serverStatus;
 
+  // Name this device was paired as
+  String? _deviceName;
+  String? get deviceName => _deviceName;
+  bool get isPaired => _api.isPaired;
+
+  // Set when the server rejected this device's token, i.e. an admin removed it
+  bool _deviceRemoved = false;
+  bool get deviceRemoved => _deviceRemoved;
+
   AppState() {
-    _api = Api(baseUrl: _defaultUrl);
-    if (!kIsWeb) {
-      _loadSavedServerUrl();
-    }
+    _setApi(Api(baseUrl: _defaultUrl));
+    _init();
   }
 
-  Future<void> _loadSavedServerUrl() async {
+  void _setApi(Api api) {
+    _api = api;
+    _api.onDeviceRemoved = _handleDeviceRemoved;
+    _api.onDeviceTokenRotated = _saveDeviceToken;
+  }
+
+  // Load the saved server and device credential, then decide whether setup is needed
+  Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_serverUrlKey);
-    if (saved != null && saved.isNotEmpty) {
-      _api = Api(baseUrl: saved);
-      _serverStatus = ServerStatus.ready;
-    } else {
+    final saved = kIsWeb ? null : prefs.getString(_serverUrlKey);
+    _deviceName = prefs.getString(_deviceNameKey);
+    final token = await _readToken();
+    final cookie = kIsWeb && (prefs.getBool(_deviceCookieKey) ?? false);
+
+    // The web build is served by the server itself and uses relative URLs, so needs no address
+    if (!kIsWeb && (saved == null || saved.isEmpty)) {
       _serverStatus = ServerStatus.unconfigured;
+      notifyListeners();
+      return;
     }
+    _setApi(Api(baseUrl: saved ?? _defaultUrl, deviceToken: token, cookieAuth: cookie));
+    _serverStatus = !_api.isPaired && await _serverRequiresPairing(_api)
+      ? ServerStatus.unconfigured : ServerStatus.ready;
     notifyListeners();
   }
 
-  /// Normalize a user-entered server address, defaulting to http:// when no scheme is given
+  // Save the device's next token; called on every exchange since tokens rotate
+  Future<void> _saveDeviceToken(String token) async {
+    if (!kIsWeb) await _secureStorage.write(key: _deviceTokenKey, value: token);
+  }
+
+  // Save or forget this device's pairing
+  Future<void> _savePairing({String? token, bool cookie = false, String? name}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!kIsWeb) {
+      if (token != null) {
+        await _secureStorage.write(key: _deviceTokenKey, value: token);
+      } else {
+        await _secureStorage.delete(key: _deviceTokenKey);
+      }
+    }
+    if (cookie) {
+      await prefs.setBool(_deviceCookieKey, true);
+    } else {
+      await prefs.remove(_deviceCookieKey);
+    }
+    if (token != null || cookie) {
+      await prefs.setString(_deviceNameKey, name ?? '');
+    } else {
+      await prefs.remove(_deviceNameKey);
+    }
+  }
+
+  Future<String?> _readToken() async {
+    if (kIsWeb) return null;
+    try {
+      return await _secureStorage.read(key: _deviceTokenKey);
+    } catch (_) {
+      return null; // Unreadable keystore entry, e.g. after a restore to another device
+    }
+  }
+
+  // Whether the server only serves paired devices; an unreachable server is left to the views
+  Future<bool> _serverRequiresPairing(Api api) async {
+    try {
+      return await api.authRequired();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // The server removed this device: forget its token and ask to pair again
+  void _handleDeviceRemoved() {
+    _deviceRemoved = true;
+    _deviceName = null;
+    _serverStatus = ServerStatus.unconfigured;
+    _savePairing().catchError((_) {});
+    notifyListeners();
+  }
+
+  /// Normalize a user-entered server address, defaulting to https:// when no scheme is given
   static String normalizeServerAddress(String address) {
     var value = address.trim();
     while (value.endsWith('/')) {
       value = value.substring(0, value.length - 1);
     }
     if (value.isNotEmpty && !value.contains('://')) {
-      value = 'http://$value';
+      value = 'https://$value';
     }
     return value;
   }
@@ -70,6 +154,60 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       return 'Not a OneUp server at $address';
     }
+  }
+
+  /// Address of the server this app talks to, as another device would reach it
+  String get serverAddress {
+    if (!kIsWeb) return _api.baseUrl;
+    return _api.baseUrl.isEmpty ? Uri.base.origin : _api.baseUrl;
+  }
+
+  /// Connect to a server and pair with a code, or without one if the server allows that;
+  /// returns an error message or null on success
+  Future<String?> connect(String address, String code) async {
+    if (!kIsWeb) {
+      address = normalizeServerAddress(address);
+      if (address.isEmpty) return 'Server address cannot be empty';
+      final error = await checkServer(address);
+      if (error != null) return error;
+    }
+    final api = Api(baseUrl: kIsWeb ? null : address);
+    final sameServer = kIsWeb || address == _api.baseUrl;
+
+    // Keep the current pairing when reconnecting to the same server without a new code
+    String? token = sameServer ? await _readToken() : null;
+    bool cookie = sameServer && _api.isPaired && kIsWeb;
+    String? name = sameServer ? _deviceName : null;
+    if (code.trim().isNotEmpty) {
+      final ApiRes<(String?, String), ApiErr> res;
+      try {
+        res = await api.pair(code.trim());
+      } catch (e) {
+        return 'Pairing failed: $e';
+      }
+      if (res.isError) return res.error?.message ?? 'Pairing failed';
+      (token, name) = res.data!;
+      cookie = kIsWeb;
+    } else if (token == null && !cookie && await _serverRequiresPairing(api)) {
+      return 'Enter a pairing code from Settings > Devices on an admin device';
+    }
+
+    // Save the server, then the pairing for it
+    if (!kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_serverUrlKey, address);
+    }
+    await _savePairing(token: token, cookie: cookie, name: name);
+
+    api
+      ..deviceToken = token
+      ..cookieAuth = cookie;
+    _setApi(api);
+    _deviceName = token != null || cookie ? name : null;
+    _deviceRemoved = false;
+    _serverStatus = ServerStatus.ready;
+    notifyListeners();
+    return null;
   }
 
   Widget currentView = const RangeView(range: Range.today);
@@ -99,20 +237,6 @@ class AppState extends ChangeNotifier {
 
   // Get the API address
   String get apiAddress => _api.baseUrl;
-
-  // Update the API address and persist it
-  Future<void> updateApiAddress(String address) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_serverUrlKey, address);
-    _api = Api(baseUrl: address);
-    _serverStatus = ServerStatus.ready;
-    notifyListeners();
-  }
-
-  // Update the API token
-  void updateApiToken(String token) {
-    notifyListeners();
-  }
 
   // Check if the user is authorized
   bool isAdminAuthorized() {
@@ -234,6 +358,53 @@ class AppState extends ChangeNotifier {
     } catch (error) {
       utils.showSnackBarFailure(context, '$errorPrefix: $error');
     }
+  }
+
+  // **********************************************************************************************
+  // Device methods
+  // **********************************************************************************************
+
+  // Get the paired devices from the API
+  Future<List<Device>> getDevices(BuildContext context) async {
+    return _getAll<Device>(context, _api.getDevices, 'Device');
+  }
+
+  // Create a pairing code for a new device; returns null and shows a snackbar on failure
+  Future<PairingCode?> createPairingCode(BuildContext context, String name) async {
+    if (!utils.notEmpty(context, name)) return null;
+    try {
+      final res = await _api.createPairingCode(name);
+      if (!res.isError) {
+        notifyListeners();
+        return res.data!;
+      }
+      utils.showSnackBarFailure(context, 'Pairing code creation failed: ${res.error?.message}');
+    } catch (error) {
+      utils.showSnackBarFailure(context, 'Pairing code creation failed: $error');
+    }
+    return null;
+  }
+
+  // Rename a device
+  Future<void> renameDevice(BuildContext context, int id, String name) async {
+    if (utils.notEmpty(context, name)) {
+      await _mutate<void>(context,
+        () => _api.renameDevice(id, name),
+        () => Navigator.pop(context),
+        'Device renamed successfully!',
+        'Device rename failed',
+      );
+    }
+  }
+
+  // Remove a device, revoking its access
+  Future<void> removeDevice(BuildContext context, int id) async {
+    await _mutate<void>(context,
+      () => _api.deleteDevice(id),
+      null,
+      'Device removed successfully!',
+      'Device removal failed',
+    );
   }
 
   // **********************************************************************************************

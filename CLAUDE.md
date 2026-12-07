@@ -69,15 +69,15 @@ sqlx migrate add <name>        # Create a new migration
 
 **`src/state/`** — `Config` (IP, port, DB URL, web dir, log level) and `State` (SQLitePool + config). State init runs migrations and seeds the default admin user.
 
-**`src/routes/`** — Axum route definitions. Routes are split into public (no auth) and protected (JWT required). The `routes/mod.rs` wires middleware: CORS (currently permissive), tracing, and JWT authorization middleware.
+**`src/routes/`** — Axum route definitions in three tiers wired in `routes/mod.rs`: public (health, login, pairing), contributor (any paired device; open while `AUTH_REQUIRED` is off) and admin (admin password session). Also CORS (`CORS_ORIGINS`) and tracing middleware.
 
-**`src/db/`** — SQLx data access layer. One module per entity (user, password, role, action, category, point, reward, apikey). All functions are async.
+**`src/db/`** — SQLx data access layer. One module per entity (user, password, role, action, category, point, reward, apikey, device). All functions are async.
 
-**`src/security/auth.rs`** — Password hashing (PBKDF2-HMAC-SHA256, 100K iterations, 16-byte salt) and JWT (HS256, 1-hour expiry). Bearer token extraction and claims validation.
+**`src/security/auth.rs`** — All algorithm choices in one place: Argon2id password hashing (legacy PBKDF2 hashes are upgraded on login), HS512 JWTs (15-minute expiry), device tokens and pairing codes (stored as SHA-384 hashes).
 
 **`src/errors/`** — Custom `Error` type that maps to HTTP status codes and JSON responses.
 
-**`src/utils/observe.rs`** — Tracing/logging middleware; request/response body logging at DEBUG level.
+**`src/utils/observe.rs`** — Tracing/logging setup. Request/response bodies are logged at DEBUG level (`routes/mod.rs`), except for endpoints carrying secrets (`SENSITIVE_PATHS`: login, passwords, pairing, token exchange).
 
 **Migrations** live in `server/migrations/`. SQLx applies them automatically on startup.
 
@@ -87,7 +87,7 @@ sqlx migrate add <name>        # Create a new migration
 
 **`lib/providers/appstate.dart`** — Central `AppState` provider. Manages auth token, login/logout, and API call coordination.
 
-**`lib/providers/api.dart`** — Dio HTTP client. Uses relative URLs for web, absolute for native. Tracks token expiration.
+**`lib/providers/api.dart`** — Dio HTTP client. Uses relative URLs for web, absolute for native. An interceptor attaches the admin session JWT or a device JWT, renewing it from the device token and retrying once on a 401.
 
 **`lib/model/`** — Immutable models generated with Freezed. After modifying any `*.freezed.dart`-adjacent model file, run `dart run build_runner build`.
 
@@ -95,13 +95,16 @@ sqlx migrate add <name>        # Create a new migration
 
 ### Database Schema
 
-SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action`, `category`, `point`, `reward`, `apikey`. Foreign keys use CASCADE deletes. Timestamps are managed by SQLite triggers.
+SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action`, `category`, `point`, `reward`, `apikey` (JWT signing key), `device`, `device_token` (rotating token hashes), `pairing_code`. Foreign keys use CASCADE deletes. Timestamps are managed by SQLite triggers.
 
 ### API Contract
 
-- Public: `GET/POST /api/health`, `POST /api/login`, read endpoints for all resources
-- Protected (JWT Bearer): write/delete endpoints for admin operations
-- Error responses: `{"error": "message"}` with appropriate HTTP status
+- Public: `GET /api/health` (reports `auth_required`), `POST /api/login`, `POST /api/devices/pair` (code → device token), `POST /api/devices/token` (device token → JWT + next device token)
+- Device tokens rotate on every exchange (OAuth refresh token rotation); reusing an old one removes the device. Browsers pair with `cookie: true` and keep the token in an HttpOnly cookie scoped to `/api/devices/token`; apps keep it in the platform keystore
+- Contributor (any paired device; open while `AUTH_REQUIRED` is off): reads, points and rewards, creating actions
+- Admin (JWT from the admin password, tied to the device it was entered on): users, passwords, roles, categories, editing actions, devices and pairing codes
+- Devices are never admins; removing a device revokes its tokens immediately
+- Error responses: `{"message": "..."}` with appropriate HTTP status
 
 ## Code Patterns
 
@@ -117,10 +120,12 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 
 ## Environment Variables (Runtime)
 
-| Variable       | Default                        | Purpose                              |
-| -------------- | ------------------------------ | ------------------------------------ |
-| `IP`           | `0.0.0.0`                      | Bind address                         |
-| `PORT`         | `8080`                         | Listen port                          |
-| `DATABASE_URL` | `sqlite:///app/data/sqlite.db` | SQLite path                          |
-| `WEB_APP_DIR`  | `./web`                        | Flutter web build directory          |
-| `RUST_LOG`     | `info`                         | Log level (debug, info, warn, error) |
+| Variable        | Default                        | Purpose                                                  |
+| --------------- | ------------------------------ | -------------------------------------------------------- |
+| `IP`            | `0.0.0.0`                      | Bind address                                             |
+| `PORT`          | `8080`                         | Listen port                                              |
+| `DATABASE_URL`  | `sqlite:///app/data/sqlite.db` | SQLite path                                              |
+| `WEB_APP_DIR`   | `./web`                        | Flutter web build directory                              |
+| `RUST_LOG`      | `info`                         | Log level (debug, info, warn, error)                     |
+| `AUTH_REQUIRED` | `false`                        | Require a paired device for all but health/login/pairing |
+| `CORS_ORIGINS`  | empty (same origin only)       | Comma-separated allowed origins, `*` for any             |

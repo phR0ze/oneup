@@ -120,7 +120,7 @@ pub async fn fetch_by_filter(db: &SqlitePool, filter: model::Filter)
   -> errors::Result<Vec<model::Points>>
 {
   let where_clause = filter.to_points_where_clause(db).await?;
-  let query_str = format!("SELECT * FROM point {where_clause} ORDER BY created_at");
+  let query_str = format!("SELECT * FROM point {where_clause} ORDER BY created_at, id");
   let mut query = sqlx::query_as::<_, model::Points>(&query_str);
   
   if let Some(user_id) = filter.user_id {
@@ -269,13 +269,13 @@ mod tests
     let action_id = db::action::insert(state.db(), &model::CreateAction::new()
       .with_desc(action)).await.unwrap();
 
-    // Insert points with delays to ensure different timestamps
+    // Insert points with delays to ensure different millisecond timestamps
     insert(state.db(), points1, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     
-    let start = chrono::Local::now();
+    let start = state::now_ms();
     insert(state.db(), points2, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     insert(state.db(), points3, user_id, action_id).await.unwrap();
     let end = chrono::Local::now();
 
@@ -376,13 +376,13 @@ mod tests
     let action_id = db::action::insert(state.db(), &model::CreateAction::new()
       .with_desc(action)).await.unwrap();
 
-    // Insert points with delays to ensure different timestamps
+    // Insert points with delays to ensure different millisecond timestamps
     insert(state.db(), points1, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     
-    let start = chrono::Local::now();
+    let start = state::now_ms();
     insert(state.db(), points2, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     insert(state.db(), points3, user_id, action_id).await.unwrap();
     let end = chrono::Local::now();
 
@@ -400,6 +400,29 @@ mod tests
     assert_eq!(points[1].value, points3); 
     assert!(points[1].created_at >= start);
     assert!(points[1].created_at <= end);
+  }
+
+  #[tokio::test]
+  async fn test_fetch_by_filter_by_date_range_sub_second()
+  {
+    let state = state::test().await;
+    let user_id = db::user::insert(state.db(), "user1", "user1@foo.com").await.unwrap();
+    let action_id = db::action::insert(state.db(), &model::CreateAction::new()
+      .with_desc("action1")).await.unwrap();
+
+    // Two points within the same second, with the range starting between them
+    let early = insert(state.db(), 10, user_id, action_id).await.unwrap();
+    let late = insert(state.db(), 20, user_id, action_id).await.unwrap();
+    for (id, at) in [(early, "2026-01-01 10:00:00.100"), (late, "2026-01-01 10:00:00.900")] {
+      sqlx::query("UPDATE point SET created_at = ? WHERE id = ?")
+        .bind(at).bind(id).execute(state.db()).await.unwrap();
+    }
+    let start = chrono::DateTime::parse_from_rfc3339("2026-01-01T10:00:00.500Z").unwrap().with_timezone(&chrono::Local);
+    let end = chrono::DateTime::parse_from_rfc3339("2026-01-01T10:00:00.950Z").unwrap().with_timezone(&chrono::Local);
+
+    let points = fetch_by_filter(state.db(), model::Filter::default()
+      .with_date_range(start, end)).await.unwrap();
+    assert_eq!(points.iter().map(|p| p.id).collect::<Vec<_>>(), vec![late]);
   }
 
   #[tokio::test]

@@ -1,11 +1,14 @@
-use axum::{response::IntoResponse, Json};
-use crate::{model::Simple, APP_NAME};
+use std::sync::Arc;
+use axum::{extract::State, response::IntoResponse, Json};
+use crate::{state, APP_NAME};
 
-pub async fn get() -> impl IntoResponse
+/// Report that the server is up, and whether apps must pair before using it
+pub async fn get(State(state): State<Arc<state::State>>) -> impl IntoResponse
 {
-  let msg = format!("{} API Services", APP_NAME);
-  let res = serde_json::json!(Simple::new(&msg));
-  Json(res)
+  Json(serde_json::json!({
+    "message": format!("{} API Services", APP_NAME),
+    "auth_required": state.config().auth_required,
+  }))
 }
 
 #[cfg(test)]
@@ -33,5 +36,7 @@ mod tests
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let simple: model::Simple = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(simple.message, "OneUp API Services");
+    let health: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(health["auth_required"], false);
   }
 }

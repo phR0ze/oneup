@@ -106,6 +106,23 @@ pub(crate) async fn test() -> std::sync::Arc::<State>
   std::sync::Arc::new(state)
 }
 
+/// The current time at the millisecond precision SQLite stores timestamps with, so tests can
+/// compare it against `created_at` values
+#[cfg(test)]
+pub(crate) fn now_ms() -> chrono::DateTime<chrono::Local>
+{
+  use chrono::DurationRound;
+  chrono::Local::now().duration_trunc(chrono::Duration::milliseconds(1)).unwrap()
+}
+
+/// Same as `test` but with `AUTH_REQUIRED` turned on
+#[cfg(test)]
+pub(crate) async fn test_auth_required() -> std::sync::Arc::<State>
+{
+  let config = model::Config { auth_required: true, ..model::Config::test() };
+  std::sync::Arc::new(init(config).await.unwrap())
+}
+
 /// Connect to the given DB
 /// 
 /// - Creates a new SQLite database if needed

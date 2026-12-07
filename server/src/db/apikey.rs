@@ -49,7 +49,7 @@ pub async fn fetch_latest(db: &SqlitePool) -> errors::Result<model::ApiKey>
 {
   // Fetch the latest un-revoked apikey
   let result = sqlx::query_as::<_, model::ApiKey>(
-    r#"SELECT * FROM apikey WHERE revoked = 0 ORDER BY created_at DESC LIMIT 1"#)
+    r#"SELECT * FROM apikey WHERE revoked = 0 ORDER BY created_at DESC, id DESC LIMIT 1"#)
     .fetch_optional(db).await;
 
   match result {

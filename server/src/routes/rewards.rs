@@ -126,7 +126,7 @@ mod tests
     
     let req = Request::builder().method(Method::GET)
       .uri(format!("/api/rewards/sum?start_date={}&end_date={}", 
-        start.to_rfc3339(), end.to_rfc3339()))
+        start.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), end.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
       .header(header::CONTENT_TYPE, "application/json")
       .body(Body::empty()).unwrap();
     let res = routes::init(state.clone()).oneshot(req).await.unwrap();
@@ -139,7 +139,7 @@ mod tests
     // Test sum by user_id and date range
     let req = Request::builder().method(Method::GET)
       .uri(format!("/api/rewards/sum?user_id={}&start_date={}&end_date={}", 
-        user_id_2, start.to_rfc3339(), end.to_rfc3339()))
+        user_id_2, start.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), end.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
       .header(header::CONTENT_TYPE, "application/json")
       .body(Body::empty()).unwrap();
     let res = routes::init(state.clone()).oneshot(req).await.unwrap();

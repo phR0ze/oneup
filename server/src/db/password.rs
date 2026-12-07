@@ -49,6 +49,28 @@ pub async fn insert(db: &SqlitePool, user_id: i64, salt: &str, hash: &str)
   }
 }
 
+/// Replace a stored password hash in place, e.g. upgrading it to the current algorithm
+///
+/// - Keeps the password's place in the user's history
+/// - error on other SQL errors
+///
+/// #### Parameters
+/// - ***db*** - database connection pool
+/// - ***id*** - password id
+/// - ***salt*** - new password salt
+/// - ***hash*** - new password hash
+pub(crate) async fn rehash(db: &SqlitePool, id: i64, salt: &str, hash: &str) -> errors::Result<()>
+{
+  let result = sqlx::query(r#"UPDATE password SET salt = ?, hash = ? WHERE id = ?"#)
+    .bind(salt).bind(hash).bind(id).execute(db).await;
+  if let Err(e) = result {
+    let msg = format!("Error rehashing password with id '{id}'");
+    log::error!("{msg}");
+    return Err(errors::Error::from_sqlx(e, &msg));
+  }
+  Ok(())
+}
+
 /// Get a password by ID from the database
 /// 
 /// - error on not found
@@ -126,7 +148,7 @@ pub(crate) async fn fetch_by_user_id(db: &SqlitePool, user_id: i64) ->
   super::user::fetch_by_id(db, user_id).await?;
 
   let result = sqlx::query_as::<_, model::Password>(
-    r#"SELECT * FROM password where user_id = ? ORDER BY created_at DESC"#)
+    r#"SELECT * FROM password where user_id = ? ORDER BY created_at DESC, id DESC"#)
     .bind(user_id).fetch_all(db).await;
   match result {
     Ok(passwords) => Ok(passwords),

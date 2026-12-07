@@ -1,17 +1,28 @@
 use std::sync::Arc;
 use axum::{
   extract::{Request, State}, middleware::Next,
-  http::{self, StatusCode}, response::IntoResponse,
+  http::{self, HeaderMap, StatusCode}, response::IntoResponse,
 };
 
 use crate::{db, state, model, errors::Error, routes::Json, security::auth};
 
 /// Login a user and generate a token to be used in subsequent requests
-/// 
-pub async fn login(State(state): State<Arc<state::State>>,
+///
+/// - With `AUTH_REQUIRED` on, the request must come from a paired device, i.e. carry its JWT
+/// - A session opened on a device is tied to it and ends when the device is removed
+/// - Passwords stored with an older algorithm are upgraded to Argon2id
+pub async fn login(State(state): State<Arc<state::State>>, headers: HeaderMap,
   Json(dto): Json<model::LoginRequest>) -> Result<impl IntoResponse, Error>
 {
   let unauthorized = || Error::http(StatusCode::UNAUTHORIZED, "Invalid handle or password");
+
+  // Find the device the login comes from
+  let device_id = match authenticate(&state, &headers).await {
+    Ok(claims) if claims.kind == model::TokenKind::Device => Some(claims.sub),
+    _ if state.config().auth_required => return Err(Error::http(StatusCode::UNAUTHORIZED,
+      "Access denied: this device is not paired")),
+    _ => None,
+  };
 
   // Get user data, converting errors into Unauthorized responses
   let user = db::user::fetch_by_handle(state.db(), &dto.handle).await.map_err(|_| unauthorized())?;
@@ -20,11 +31,15 @@ pub async fn login(State(state): State<Arc<state::State>>,
 
   // Validate user credentials
   let credential = model::Credential { salt: password.salt, hash: password.hash };
-  auth::verify_password(&credential, &dto.password)?;
+  if auth::verify_password(&credential, &dto.password)? {
+    let creds = auth::hash_password(&dto.password)?;
+    db::password::rehash(state.db(), password.id, &creds.salt, &creds.hash).await?;
+    log::info!("Upgraded password hash for user [{}]", user.username);
+  }
 
   // Generate JWT token
   let key = db::apikey::fetch_latest(state.db()).await?;
-  let token = auth::encode_jwt_token(&key.value, &user, roles)?;
+  let token = auth::encode_user_token(&key.value, &user, &roles, device_id)?;
 
   log::info!("User [{}, {}] logged in...", user.username, user.email);
 
@@ -33,42 +48,74 @@ pub async fn login(State(state): State<Arc<state::State>>,
   ))))
 }
 
-/// Middleware to extract and validate a Bearer token from the request
-/// 
-/// - Requires the authorization header "Authorization: Bearer <token>"
-/// - Extracts the token and verifies the signature erroring if invalid
-/// - If valid the JWT claims are decoded and passed to the next handler
-/// 
-/// #### Parameters:
-/// - ***req*** is the incoming request
-/// - ***next*** is the next middleware or handler to call
-pub async fn authorization(State(state): State<Arc<state::State>>,
+/// Middleware for routes any paired device may use
+///
+/// - With `AUTH_REQUIRED` off the routes stay open, as before devices existed
+/// - Otherwise requires a valid JWT from a device that's still paired, or from a signed in user
+///   whose device is still paired
+pub async fn contributor(State(state): State<Arc<state::State>>,
   mut req: Request, next: Next) -> Result<impl IntoResponse, Error>
 {
-  let forbidden = || Error::http(StatusCode::FORBIDDEN, "Access denied: user not logged in");
+  if state.config().auth_required {
+    let claims = authenticate(&state, req.headers()).await?;
+    if claims.kind == model::TokenKind::User && claims.device_id.is_none() {
+      return Err(Error::http(StatusCode::UNAUTHORIZED, "Access denied: this device is not paired"));
+    }
+    req.extensions_mut().insert(claims);
+  }
+  Ok(next.run(req).await)
+}
 
-  // Get the authorization header from the request
-  let auth_header = match req.headers_mut().get(http::header::AUTHORIZATION) {
-    Some(header) => header.to_str().map_err(|_| forbidden())?,
-    None => return Err(forbidden()),
-  };
+/// Middleware for routes that need the admin password
+///
+/// - Requires a valid JWT from a password login by a user with the admin role
+/// - With `AUTH_REQUIRED` on, that login must have been made on a device that's still paired
+pub async fn admin(State(state): State<Arc<state::State>>,
+  mut req: Request, next: Next) -> Result<impl IntoResponse, Error>
+{
+  let claims = authenticate(&state, req.headers()).await?;
+  if !claims.is_admin() {
+    return Err(Error::http(StatusCode::FORBIDDEN, "Access denied: admin password required"));
+  }
+  if state.config().auth_required && claims.device_id.is_none() {
+    return Err(Error::http(StatusCode::UNAUTHORIZED, "Access denied: this device is not paired"));
+  }
+  req.extensions_mut().insert(claims);
+  Ok(next.run(req).await)
+}
 
-  // Split out the JWT token
-  let mut parts = auth_header.split_whitespace();
-  let (_, token) = (parts.next(), parts.next().ok_or_else(|| forbidden())?);
+/// Validate the request's Bearer JWT and return its claims
+///
+/// - Requires the authorization header "Authorization: Bearer <token>"
+/// - Fails if the signature is invalid, the token expired, or the device it's tied to was removed
+pub(crate) async fn authenticate(state: &state::State, headers: &HeaderMap) -> Result<model::JwtClaims, Error>
+{
+  let token = bearer_token(headers)?;
 
   // Decode the JWT token using the latest API key from the database
   let key = db::apikey::fetch_latest(state.db()).await?;
-  let claims = auth::decode_jwt_token(&key.value, token).map_err(|_| forbidden())?;
+  let claims = auth::decode_jwt_token(&key.value, token)
+    .map_err(|_| Error::http(StatusCode::UNAUTHORIZED, "Access denied: invalid or expired token"))?;
 
-  // Send an error back if the token is expired
-  if claims.exp < chrono::Utc::now().timestamp() as usize {
-    return Err(Error::http(StatusCode::FORBIDDEN, "Bearer token has expired"));
+  // Removing a device ends its access right away rather than when its JWT expires
+  if let Some(device_id) = claims.device_id {
+    if !db::device::exists(state.db(), device_id).await? {
+      return Err(Error::http(StatusCode::UNAUTHORIZED, "Access denied: this device was removed"));
+    }
   }
+  Ok(claims)
+}
 
-  // Insert the decoded claims into the request extensions
-  req.extensions_mut().insert(claims);
-  Ok(next.run(req).await)
+/// Extract the token from the "Authorization: Bearer <token>" header
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Result<&str, Error>
+{
+  let missing = || Error::http(StatusCode::UNAUTHORIZED, "Access denied: user not logged in");
+  let header = headers.get(http::header::AUTHORIZATION).ok_or_else(missing)?
+    .to_str().map_err(|_| missing())?;
+  match header.split_once(' ') {
+    Some((scheme, token)) if scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() => Ok(token.trim()),
+    _ => Err(missing()),
+  }
 }
 
 #[cfg(test)]
@@ -92,7 +139,9 @@ mod tests
     let key = db::apikey::fetch_latest(state.db()).await.unwrap();
     let decoded_token = auth::decode_jwt_token(&key.value, &access_token).unwrap();
     let roles = db::user::roles(state.db(), admin.id).await.unwrap();
-    assert_eq!(decoded_token.roles, roles);
+    assert_eq!(decoded_token.roles, roles.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
+    assert!(decoded_token.is_admin());
+    assert_eq!(decoded_token.device_id, None);
   }
 
   #[tokio::test]

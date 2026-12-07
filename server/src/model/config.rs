@@ -9,6 +9,15 @@ pub struct Config {
   pub database_url: String,
   pub web_app_dir: String,
   pub rust_log: LevelFilter,
+
+  /// Require a paired device for every API call except health, login and pairing
+  #[serde(default)]
+  pub auth_required: bool,
+
+  /// Comma-separated origins allowed to call the API from another site, `*` for any; empty
+  /// allows only the server's own web app
+  #[serde(default)]
+  pub cors_origins: String,
 }
 
 impl Config {
@@ -22,6 +31,8 @@ impl Config {
       database_url: "sqlite::memory:".to_string(),
       web_app_dir: "web".to_string(),
       rust_log: LevelFilter::Off,
+      auth_required: false,
+      cors_origins: String::new(),
     }
   }
 }

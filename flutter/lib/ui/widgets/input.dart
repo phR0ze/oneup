@@ -13,6 +13,7 @@ class InputView extends StatefulWidget {
     this.obscureText = false,
     this.hintText,
     this.inputLabel2,
+    this.hintText2,
     this.obscureText2 = false,
     this.initialValue,
     this.initialValue2,
@@ -21,6 +22,9 @@ class InputView extends StatefulWidget {
     this.initialDropdownValue,
     this.checkboxLabel,
     this.initialCheckboxValue,
+    this.fillLabel,
+    this.fillIcon,
+    this.onFill,
   });
 
   /// The [title] for the input view
@@ -43,6 +47,9 @@ class InputView extends StatefulWidget {
 
   /// The optional [inputLabel2] for the second input field
   final String? inputLabel2;
+
+  /// The optional [hintText2] for the second input field, defaults to [inputLabel2]
+  final String? hintText2;
 
   /// The [obscureText2] flag to obscure the second text input
   final bool obscureText2;
@@ -67,6 +74,12 @@ class InputView extends StatefulWidget {
 
   /// The optional initial value for the checkbox
   final bool? initialCheckboxValue;
+
+  /// Optional extra button, labeled [fillLabel] with [fillIcon], that gets values for the two
+  /// input fields from [onFill] (e.g. by scanning a QR code), fills them in and submits
+  final String? fillLabel;
+  final IconData? fillIcon;
+  final Future<(String, String?)?> Function()? onFill;
 
   @override
   State<InputView> createState() => _InputViewState();
@@ -107,6 +120,16 @@ class _InputViewState extends State<InputView> {
     } else {
       widget.onSubmit(inputCtrlr.text.trim(), val2, null, checkboxValue);
     }
+  }
+
+  Future<void> _handleFill() async {
+    final values = await widget.onFill!();
+    if (values == null || !mounted) return;
+    setState(() {
+      inputCtrlr.text = values.$1;
+      if (values.$2 != null) inputCtrlr2.text = values.$2!;
+    });
+    _handleSubmit();
   }
 
   @override
@@ -160,7 +183,7 @@ class _InputViewState extends State<InputView> {
                         labelText: widget.inputLabel2,
                         labelStyle: TextStyle(color: Colors.black),
                         hintStyle: TextStyle(color: Colors.black45),
-                        hintText: widget.inputLabel2,
+                        hintText: widget.hintText2 ?? widget.inputLabel2,
                         border: const OutlineInputBorder(),
                       ),
                       onSubmitted: (_) => _handleSubmit(),
@@ -218,6 +241,19 @@ class _InputViewState extends State<InputView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
+                      // Optional fill button, kept apart on the left
+                      if (widget.onFill != null) ...[
+                        TextButton.icon(
+                          icon: Icon(widget.fillIcon),
+                          label: Text(widget.fillLabel ?? 'Fill'),
+                          style: ButtonStyle(
+                            foregroundColor: WidgetStateProperty.all(Colors.black),
+                          ),
+                          onPressed: _handleFill,
+                        ),
+                        const Spacer(),
+                      ],
+
                       // Cancel button
                       TextButton(
                         child: Text('Cancel'),

@@ -8,6 +8,8 @@ import '../../widgets/section.dart';
 import 'admin.dart';
 import 'action.dart';
 import 'category.dart';
+import 'device.dart';
+import '../../widgets/server_setup.dart';
 import 'role.dart';
 import '../range.dart';
 import 'user.dart';
@@ -37,10 +39,23 @@ class SettingsView extends StatelessWidget {
             title: Text('Profile', style: textStyle),
             onTap: () => state.setCurrentView(const ProfileView()),
           ),
+          ListTile(
+            leading: Icon(size: 30, state.isPaired ? Icons.phonelink_lock : Icons.phonelink_erase),
+            title: Text('This Device', style: textStyle),
+            subtitle: Text(state.isPaired
+              ? 'Paired as ${state.deviceName}'
+              : 'Not paired, tap to pair with a code from an admin device'),
+            onTap: state.isPaired ? null : () => showServerSetupDialog(context),
+          ),
           if (isAdmin) ListTile(
             leading: const Icon(size: 30, Icons.admin_panel_settings),
             title: Text('Admin', style: textStyle),
             onTap: () => state.setCurrentView(const AdminView()),
+          ),
+          if (isAdmin) ListTile(
+            leading: const Icon(size: 30, Icons.devices),
+            title: Text('Devices', style: textStyle),
+            onTap: () => state.setCurrentView(const DeviceView()),
           ),
           if (isAdmin) ListTile(
             leading: const Icon(size: 30, Icons.people),

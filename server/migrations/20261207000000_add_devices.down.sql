@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS pairing_code;
+DROP TABLE IF EXISTS device_token;
+DROP TRIGGER IF EXISTS update_device;
+DROP TABLE IF EXISTS device;

@@ -3,7 +3,7 @@
  */
 use std::{sync::Arc, time::Duration};
 use axum::{
-  extract::Request, http::header, middleware, response::Response, routing::{delete, get, post, put}, Router
+  extract::Request, http::header, middleware, response::Response, routing::{get, post, put}, Router
 };
 use tower_http::{
   cors, trace::TraceLayer, services::ServeDir,
@@ -23,33 +23,28 @@ mod actions;
 mod categories;
 mod points;
 mod rewards;
+mod devices;
 
 /// Configure api routes
 pub(crate) fn init(state: Arc::<state::State>) -> Router 
 {
-  // Disabling CORS across my routes for now
-  // TODO: revisit harening this later
-  let cors = cors::CorsLayer::new()
-    .allow_origin(cors::Any)
-    //.allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-    .allow_methods(cors::Any)
-    .allow_headers(cors::Any);
-    //.allow_headers([header::CONTENT_TYPE]);
-
   // Static file serving for Flutter web app
   let static_files = Router::new()
     .fallback_service(ServeDir::new(&state.config().web_app_dir));
 
-  // No authorization is required for these routes
+  // Open to anyone: checking the server, signing in and pairing a device
   let public_routes = Router::new()
     .route("/api/health", get(health::get))
     .route("/api/login", post(auth::login))
+    .route("/api/devices/pair", post(devices::pair))
+    .route("/api/devices/token", post(devices::token));
+
+  // Any paired device (everyone while AUTH_REQUIRED is off): reading, and adding points and rewards
+  let contributor_routes = Router::new()
     .route("/api/actions", get(actions::get).post(actions::create))
     .route("/api/actions/{opt}", get(actions::get_by_id))
     .route("/api/categories", get(categories::get))
     .route("/api/categories/{opt}", get(categories::get_by_id))
-    .route("/api/passwords", get(passwords::get))
-    .route("/api/passwords/{opt}", get(passwords::get_by_id))
     .route("/api/roles", get(roles::get))
     .route("/api/roles/{opt}", get(roles::get_by_id))
     .route("/api/points", get(points::get).post(points::create))
@@ -60,29 +55,34 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
     .route("/api/rewards/{opt}", get(rewards::get_by_id).put(rewards::update_by_id).delete(rewards::delete_by_id))
     .route("/api/users",get(users::get))
     .route("/api/users/{opt}", get(users::get_by_id))
-    .route("/api/users/{opt}/roles", get(users::get_roles));
+    .route("/api/users/{opt}/roles", get(users::get_roles))
+    .layer(middleware::from_fn_with_state(state.clone(), auth::contributor));
 
-  // Authorization is required for these routes
-  let private_routes = Router::new()
+  // Admin password required: managing users, roles, categories, actions and devices
+  let admin_routes = Router::new()
     .route("/api/users", post(users::create))
     .route("/api/users/{opt}", put(users::update_by_id).delete(users::delete_by_id))
-    .route("/api/passwords", post(passwords::create))
-    .route("/api/passwords/{opt}", delete(passwords::delete_by_id))
+    .route("/api/passwords", get(passwords::get).post(passwords::create))
+    .route("/api/passwords/{opt}", get(passwords::get_by_id).delete(passwords::delete_by_id))
     .route("/api/roles", post(roles::create))
     .route("/api/roles/{opt}", put(roles::update_by_id).delete(roles::delete_by_id))
     .route("/api/categories", post(categories::create))
     .route("/api/categories/{opt}", put(categories::update_by_id).delete(categories::delete_by_id))
     .route("/api/actions/{opt}", put(actions::update_by_id).delete(actions::delete_by_id))
-    .layer(middleware::from_fn_with_state(state.clone(), auth::authorization));
+    .route("/api/devices", get(devices::get))
+    .route("/api/devices/{opt}", put(devices::update_by_id).delete(devices::delete_by_id))
+    .route("/api/devices/pairing-codes", post(devices::create_pairing_code))
+    .layer(middleware::from_fn_with_state(state.clone(), auth::admin));
 
   // Merge all routers into the final router
   Router::new()
     .merge(static_files)
     .merge(public_routes)
-    .merge(private_routes)
+    .merge(contributor_routes)
+    .merge(admin_routes)
 
-    // Add CORS layer to allow cross-origin requests i.e. Swagger UI for development
-    .layer(cors)
+    // Allow cross-origin requests only from the configured origins, e.g. the Flutter dev server
+    .layer(cors(&state.config().cors_origins))
 
     // Add custom middleware to log request and response bodies on debug level
     .layer(middleware::from_fn(log_bodies_on_debug))
@@ -112,10 +112,46 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
     .with_state(state)
 }
 
+// CORS for the configured comma-separated origins, `*` for any; none leaves the API same-origin only
+// - Credentials are allowed so the browser device cookie works from e.g. the Flutter dev server.
+//   The cookie is SameSite=Strict, so other sites still can't use it.
+// - With credentials the CORS spec forbids wildcards, so origins, methods and headers are echoed
+fn cors(origins: &str) -> cors::CorsLayer
+{
+  let origins: Vec<&str> = origins.split(',').map(str::trim).filter(|o| !o.is_empty()).collect();
+  let allow_origin = if origins.contains(&"*") {
+    cors::AllowOrigin::mirror_request()
+  } else {
+    cors::AllowOrigin::list(origins.iter().filter_map(|o| o.parse::<header::HeaderValue>().ok()))
+  };
+  cors::CorsLayer::new()
+    .allow_origin(allow_origin)
+    .allow_methods(cors::AllowMethods::mirror_request())
+    .allow_headers(cors::AllowHeaders::mirror_request())
+    .allow_credentials(true)
+}
+
 // -------------------------------------------------------------------------------------------------
 // Custom middleware to log request and response bodies on debug level
 // -------------------------------------------------------------------------------------------------
+
+// Endpoints whose bodies carry secrets (passwords, password hashes, device tokens, JWTs, pairing
+// codes) and are never logged, whatever the log level
+const SENSITIVE_PATHS: &[&str] = &["/api/login", "/api/passwords", "/api/devices/pair",
+  "/api/devices/token", "/api/devices/pairing-codes"];
+
+// Whether the path is, or is below, one of the sensitive endpoints
+fn is_sensitive(path: &str) -> bool
+{
+  SENSITIVE_PATHS.iter().any(|p| path == *p || path.starts_with(&format!("{p}/")))
+}
+
 async fn log_bodies_on_debug(request: Request, next: middleware::Next) -> Response {
+  if is_sensitive(request.uri().path()) {
+    tracing::debug!("Bodies not logged for sensitive endpoint");
+    return next.run(request).await;
+  }
+
   // Log request body if present
   if tracing::enabled!(tracing::Level::DEBUG) {
     let (parts, body) = request.into_parts();
@@ -214,4 +250,45 @@ mod tests
     let admin_user = db::user::fetch_by_handle(state.db(), "admin").await.unwrap();
     (admin_user, login_response.access_token)
   }
-} 
+
+  #[tokio::test]
+  async fn test_cors_any_origin_allows_credentials()
+  {
+    let state = state::test().await;
+    let config = model::Config { cors_origins: "*".to_string(), ..state.config().clone() };
+    let app = init(Arc::new(state::State::new(config, state.db().clone())));
+
+    let req = Request::builder().method(Method::OPTIONS).uri("/api/devices/token")
+      .header(header::ORIGIN, "http://localhost:5555")
+      .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+      .body(Body::empty()).unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    let headers = res.headers();
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "http://localhost:5555");
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+  }
+
+  #[tokio::test]
+  async fn test_cors_default_is_same_origin_only()
+  {
+    let req = Request::builder().method(Method::OPTIONS).uri("/api/devices/token")
+      .header(header::ORIGIN, "https://evil.example.com")
+      .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+      .body(Body::empty()).unwrap();
+    let res = init(state::test().await).oneshot(req).await.unwrap();
+    assert!(res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+  }
+
+  #[test]
+  fn test_is_sensitive()
+  {
+    for path in ["/api/login", "/api/passwords", "/api/passwords/3", "/api/devices/pair",
+      "/api/devices/token", "/api/devices/pairing-codes"]
+    {
+      assert!(is_sensitive(path), "{path}");
+    }
+    for path in ["/api/devices", "/api/devices/3", "/api/points", "/api/loginx", "/api/devices/pairing"] {
+      assert!(!is_sensitive(path), "{path}");
+    }
+  }
+}

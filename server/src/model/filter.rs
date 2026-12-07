@@ -209,7 +209,8 @@ impl Filter {
       if !first_condition {
         where_clause.push_str(" AND ");
       }
-      where_clause.push_str("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)");
+      // Compare at millisecond precision, as stored; datetime() would drop the fraction
+      where_clause.push_str("strftime('%Y-%m-%d %H:%M:%f', created_at) >= strftime('%Y-%m-%d %H:%M:%f', ?) AND strftime('%Y-%m-%d %H:%M:%f', created_at) <= strftime('%Y-%m-%d %H:%M:%f', ?)");
     }
     Ok(where_clause)
   }
@@ -250,7 +251,8 @@ impl Filter {
       if !first_condition {
         where_clause.push_str(" AND ");
       }
-      where_clause.push_str("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)");
+      // Compare at millisecond precision, as stored; datetime() would drop the fraction
+      where_clause.push_str("strftime('%Y-%m-%d %H:%M:%f', created_at) >= strftime('%Y-%m-%d %H:%M:%f', ?) AND strftime('%Y-%m-%d %H:%M:%f', created_at) <= strftime('%Y-%m-%d %H:%M:%f', ?)");
     }
     Ok(where_clause)
   }

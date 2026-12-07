@@ -256,21 +256,21 @@ mod tests
     let action_id = db::action::insert(state.db(), &model::CreateAction::new()
       .with_desc(action)).await.unwrap();
 
-    // Insert points with delays to ensure different timestamps
+    // Insert points with delays to ensure different millisecond timestamps
     db::point::insert(state.db(), points1, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     
-    let start = chrono::Local::now();
+    let start = state::now_ms();
     db::point::insert(state.db(), points2, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     db::point::insert(state.db(), points3, user_id, action_id).await.unwrap();
     let end = chrono::Local::now();
 
     // Query with date range that should only include points2 and points3
     let req = Request::builder().method(Method::GET)
       .uri(format!("/api/points/sum?start_date={}&end_date={}", 
-        start.to_rfc3339(),
-        end.to_rfc3339()))
+        start.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        end.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
       .header(header::CONTENT_TYPE, "application/json")
       .body(Body::empty()).unwrap();
     let res = routes::init(state.clone()).oneshot(req).await.unwrap();
@@ -370,21 +370,21 @@ mod tests
     let action_id = db::action::insert(state.db(), &model::CreateAction::new()
       .with_desc(action)).await.unwrap();
 
-    // Insert points with delays to ensure different timestamps
+    // Insert points with delays to ensure different millisecond timestamps
     db::point::insert(state.db(), points1, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     
-    let start = chrono::Local::now();
+    let start = state::now_ms();
     db::point::insert(state.db(), points2, user_id, action_id).await.unwrap();
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
     db::point::insert(state.db(), points3, user_id, action_id).await.unwrap();
     let end = chrono::Local::now();
 
     // Query with date range that should only include points2 and points3
     let req = Request::builder().method(Method::GET)
       .uri(format!("/api/points?start_date={}&end_date={}", 
-        start.to_rfc3339(),
-        end.to_rfc3339()))
+        start.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        end.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
       .header(header::CONTENT_TYPE, "application/json")
       .body(Body::empty()).unwrap();
     let res = routes::init(state.clone()).oneshot(req).await.unwrap();
@@ -421,8 +421,8 @@ mod tests
     // Query with future date range
     let future = chrono::Local::now() + chrono::Duration::hours(24);
     let uri = format!("/api/points?start_date={}&end_date={}", 
-      future.to_rfc3339(),
-      future.to_rfc3339());
+      future.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+      future.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     log::debug!("Test URL: {}", uri);
     
     let req = Request::builder().method(Method::GET)

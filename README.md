@@ -7,7 +7,8 @@ Flutter app for point tracking
   * [Next](#next)
   * [Sometime](#sometime)
 * [User Journeys](#user-journeys)
-  * [First run login](#first-run-login)
+  * [First run pairing](#first-run-pairing)
+  * [Admin access](#admin-access)
 * [Deployment](#deployment)
   * [Build docker image](#build-docker-image)
   * [Run docker image](#run-docker-image)
@@ -28,7 +29,6 @@ Flutter app for point tracking
 * Add user profile image support
 
 ### Sometime
-* Harden CORS
 * API is not logging requests
 * Audit log when and what
 * API Swagger specification
@@ -36,11 +36,26 @@ Flutter app for point tracking
 
 ## User Journeys
 
-### First run login
-The first time the user runs the client application they will be presented with an option to choose 
-the type of deployment they would like: local storage or using backend server for storage.
+### First run pairing
+Every phone, tablet and browser pairs with the server once and then has the contributor level:
+reading everything and adding points and rewards.
 
-1. 
+1. On a device with admin access open `Settings > Devices > Add Device`, name the new device and
+   create a one-time code; it's shown as a QR code and as text and expires after 10 minutes
+2. On the new device's setup screen enter the server address and the code, or tap `Scan` to read
+   both from the QR code; browsers only need the code
+3. Apps keep their device token in the platform keystore; browsers get it as an HttpOnly cookie
+   that page scripts can't read. The token changes every time it's used, and if an old one is
+   ever used again (a sign it was copied) the device is removed
+4. Removing a device under `Settings > Devices` signs it out right away
+
+### Admin access
+Managing users, roles, categories, actions and devices needs the admin password, entered with
+`Settings > Authorize` on a paired device. It opens a 15-minute admin session tied to that device.
+
+Turning on `AUTH_REQUIRED` locks everything but health checks, login and pairing to paired
+devices. Pair your devices before turning it on; if every device is removed, turn it off to pair
+one again.
 
 ## Deployment
 

@@ -97,7 +97,7 @@ mod tests
     let res = routes::init(state).oneshot(req).await.unwrap();
 
     // Validate the response
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let simple: model::Simple = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(simple.message, "Access denied: user not logged in");
@@ -124,7 +124,7 @@ mod tests
     let res = routes::init(state).oneshot(req).await.unwrap();
 
     // Validate the response
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let simple: model::Simple = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(simple.message, "Access denied: user not logged in");
@@ -147,7 +147,7 @@ mod tests
     let res = routes::init(state).oneshot(req).await.unwrap();
 
     // Validate the response
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let simple: model::Simple = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(simple.message, "Access denied: user not logged in");
