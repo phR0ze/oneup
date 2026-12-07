@@ -22,8 +22,9 @@
     };
 
     androidSdk = pkgs.androidenv.composeAndroidPackages {
-      # 36 is Flutter's default compile/target SDK; 35 is required by the jni plugin
-      platformVersions = [ "35" "36" ];
+      # Flutter's default compile/target SDK; plugins are compiled against it too (see
+      # flutter/android/build.gradle.kts)
+      platformVersions = [ "36" ];
       buildToolsVersions = [ "36.0.0" ];
       # Native plugin builds (e.g. jni via shared_preferences_android) need the NDK version
       # Flutter pins (flutter.ndkVersion) and CMake
@@ -32,7 +33,12 @@
       cmakeVersions = [ "3.22.1" ];
       includeSystemImages = false;
       includeEmulator = false;
+      # Accept every license nixpkgs knows (allowed by `android_sdk.accept_license` above). They're
+      # written to the SDK's read-only licenses/, which satisfies flutter doctor and Gradle.
+      extraLicenses = pkgs.lib.attrNames
+        (pkgs.lib.importJSON "${pkgs.path}/pkgs/development/mobile/androidenv/repo.json").licenses;
     };
+    androidHome = "${androidSdk.androidsdk}/libexec/android-sdk";
 
     # Run: `nix build .#oneup`
     # Builds the OneUp server project and stores its binary in result/bin/
@@ -124,9 +130,13 @@
         util-linux.dev
 
         # Android build dependencies
-        jdk17
-        androidSdk.androidsdk
+        jdk                   # The default JDK (21); AGP 9.1 needs 17 or newer
+        androidSdk.androidsdk # Also puts adb and the other SDK tools on PATH
       ];
+
+      # Android SDK location for Flutter and Gradle
+      ANDROID_HOME = androidHome;
+      ANDROID_SDK_ROOT = androidHome;
 
       # Set flutter and dart SDK locations to get correct versions
       FLUTTER_ROOT="${pkgs.flutter}";
@@ -138,43 +148,6 @@
 
       # Launch VSCode in the dev shell
       shellHook = ''
-        # The Nix store is read-only, so Android tools can't write license acceptance files
-        # there. We create a writable SDK directory at ~/.local/share/android-sdk that
-        # symlinks all Nix SDK components but uses a real (writable) licenses/ directory.
-        NIX_SDK="${androidSdk.androidsdk}/libexec/android-sdk"
-        WRITABLE_SDK="$HOME/.local/share/android-sdk"
-
-        # Rebuild the symlink farm if the Nix SDK path has changed (e.g. after flake update)
-        if [ "$(readlink "$WRITABLE_SDK/.nix-sdk-source" 2>/dev/null)" != "$NIX_SDK" ]; then
-          echo "Updating Android SDK wrapper at $WRITABLE_SDK..."
-          rm -rf "$WRITABLE_SDK"
-          mkdir -p "$WRITABLE_SDK"
-          for item in "$NIX_SDK"/*; do
-            name=$(basename "$item")
-            if [ "$name" != "licenses" ]; then
-              ln -sf "$item" "$WRITABLE_SDK/$name"
-            fi
-          done
-          ln -sf "$NIX_SDK" "$WRITABLE_SDK/.nix-sdk-source"
-        fi
-
-        # Ensure licenses/ is a real writable directory (not a symlink to the store)
-        if [ -L "$WRITABLE_SDK/licenses" ]; then
-          rm "$WRITABLE_SDK/licenses"
-        fi
-        mkdir -p "$WRITABLE_SDK/licenses"
-
-        # Pre-accept standard Android SDK licenses so flutter doctor is satisfied
-        # These SHA-1 hashes are the canonical values checked by sdkmanager/flutter doctor
-        printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" \
-          > "$WRITABLE_SDK/licenses/android-sdk-license"
-        printf "84831b9409646a918e30573bab4c9c91346d8abd\nd975f751698a77b662f1254ddbeed3901e976f5a" \
-          > "$WRITABLE_SDK/licenses/android-sdk-preview-license"
-
-        export ANDROID_HOME="$WRITABLE_SDK"
-        export ANDROID_SDK_ROOT="$WRITABLE_SDK"
-        export PATH="$WRITABLE_SDK/platform-tools:$PATH"
-
         echo "Launch VSCode for flutter or server with 'code flutter' or 'code server'"
       '';
     };
