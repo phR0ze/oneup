@@ -40,7 +40,7 @@ pub async fn create_pairing_code(db: &SqlitePool, name: &str) -> errors::Result<
   }
 
   let code = auth::generate_pairing_code()?;
-  let code_hash = auth::hash_secret(&auth::normalize_pairing_code(&code));
+  let code_hash = auth::hash_secret(&auth::normalize_code(&code));
   let result = sqlx::query(r#"INSERT INTO pairing_code (code_hash, name, expires_at)
     VALUES (?, ?, datetime('subsec', ?))"#)
     .bind(&code_hash).bind(&name).bind(format!("+{PAIRING_CODE_TTL} seconds"))
@@ -70,7 +70,7 @@ pub async fn create_pairing_code(db: &SqlitePool, name: &str) -> errors::Result<
 pub async fn pair(db: &SqlitePool, code: &str) -> errors::Result<model::PairedDevice>
 {
   let invalid = || errors::Error::http(StatusCode::UNAUTHORIZED, "Invalid or expired pairing code");
-  let code_hash = auth::hash_secret(&auth::normalize_pairing_code(code));
+  let code_hash = auth::hash_secret(&auth::normalize_code(code));
   let mut tx = db.begin().await.map_err(|e| errors::Error::from_sqlx(e, "Error starting transaction"))?;
 
   // Claim the code; only one request can succeed
@@ -91,9 +91,29 @@ pub async fn pair(db: &SqlitePool, code: &str) -> errors::Result<model::PairedDe
     return Err(invalid());
   };
 
-  // Create the device and its first token
+  finish_pairing(db, tx, &name).await
+}
+
+/// Pair a new device without a pairing code, for the device that sets up a new server
+///
+/// #### Parameters
+/// - ***db*** - the database connection pool
+/// - ***name*** - the name of the new device
+///
+/// #### Returns
+/// - ***paired_device*** - the new device and its first device token
+pub async fn create(db: &SqlitePool, name: &str) -> errors::Result<model::PairedDevice>
+{
+  let tx = db.begin().await.map_err(|e| errors::Error::from_sqlx(e, "Error starting transaction"))?;
+  finish_pairing(db, tx, name).await
+}
+
+// Create the device and its first token, then commit
+async fn finish_pairing(db: &SqlitePool, mut tx: sqlx::Transaction<'_, sqlx::Sqlite>, name: &str)
+  -> errors::Result<model::PairedDevice>
+{
   let id = sqlx::query(r#"INSERT INTO device (name) VALUES (?)"#)
-    .bind(&name).execute(&mut *tx).await
+    .bind(name).execute(&mut *tx).await
     .map_err(|e| errors::Error::from_sqlx(e, &format!("Error creating device '{name}'")))?
     .last_insert_rowid();
   let token = insert_token(&mut tx, id).await?;

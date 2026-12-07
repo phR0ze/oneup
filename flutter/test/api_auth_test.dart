@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oneup/providers/api.dart';
 import 'package:oneup/ui/widgets/pairing.dart';
 
-// Unsigned JWT with the given expiry offset; the client only reads `exp`
-String jwt(String name, Duration expiresIn) {
+// Unsigned JWT with the given expiry offset; the client only reads `sub` and `exp`
+String jwt(String name, Duration expiresIn, {int? sub}) {
   String b64(Map<String, dynamic> v) => base64Url.encode(utf8.encode(json.encode(v))).replaceAll('=', '');
   final exp = DateTime.now().add(expiresIn).millisecondsSinceEpoch ~/ 1000;
-  return '${b64({'alg': 'HS512'})}.${b64({'name': name, 'exp': exp})}.sig';
+  return '${b64({'alg': 'HS512'})}.${b64({'sub': ?sub, 'name': name, 'exp': exp})}.sig';
 }
 
 /// Fake server: hands out device JWTs for a device token, rotating the token each time, and
@@ -17,6 +17,7 @@ String jwt(String name, Duration expiresIn) {
 class FakeServer implements HttpClientAdapter {
   final requests = <(String, String?)>[];
   final extras = <String, Map<String, dynamic>>{};
+  final bodies = <String, dynamic>{};
   bool deviceRemoved = false;
   int tokenCalls = 0;
   String currentToken = 'oneup_dev_test';
@@ -29,6 +30,7 @@ class FakeServer implements HttpClientAdapter {
     final auth = options.headers['Authorization'] as String?;
     requests.add((options.path, auth));
     extras[options.path] = options.extra;
+    bodies[options.path] = options.data;
 
     ResponseBody json(int status, Object data) => ResponseBody.fromString(jsonEncode(data), status,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
@@ -46,7 +48,15 @@ class FakeServer implements HttpClientAdapter {
           if (!cookieMode) 'device_token': currentToken,
         });
       case '/api/login':
-        return json(200, {'access_token': jwt('admin', const Duration(minutes: 15)), 'token_type': 'Bearer'});
+        return json(200, {'access_token': jwt('admin', const Duration(minutes: 15), sub: 7), 'token_type': 'Bearer'});
+      case '/api/health':
+        return json(200, {'message': 'OneUp API Services', 'auth_required': true, 'setup_required': true});
+      case '/api/setup':
+        return json(201, {
+          if (!cookieMode) 'device_token': 'oneup_dev_setup',
+          'device': {'id': 1, 'name': 'Linux', 'last_seen_at': null,
+            'created_at': '2026-01-01T00:00:00Z', 'updated_at': '2026-01-01T00:00:00Z'},
+        });
       default:
         if (rejectJwt != null && auth == 'Bearer $rejectJwt') {
           rejectJwt = null;
@@ -123,8 +133,28 @@ void main() {
     final payload = utf8.decode(base64Url.decode(base64Url.normalize(devices.$2!.split('.')[1])));
     expect(payload, contains('"admin"'));
 
+    expect(api.adminUserId, 7);
+
     api.deauthorize();
     expect(api.isAdminAuthorized(), isFalse);
+    expect(api.adminUserId, isNull);
+  });
+
+  test('reports whether the server waits to be set up', () async {
+    final info = await api.serverInfo();
+    expect(info.authRequired, isTrue);
+    expect(info.setupRequired, isTrue);
+  });
+
+  test('setup sends the key and account without credentials and returns the pairing', () async {
+    final fresh = Api(baseUrl: 'https://oneup.example.com')..httpClientAdapter = server;
+    final res = await fresh.setup(setupKey: 'AAAA-BBBB', username: 'owner',
+      password: 'password123', deviceName: 'Linux');
+    expect(res.isError, isFalse);
+    expect(res.data, ('oneup_dev_setup', 'Linux'));
+    expect(server.requests.single, ('/api/setup', null));
+    expect(server.bodies['/api/setup'], {'setup_key': 'AAAA-BBBB', 'username': 'owner',
+      'password': 'password123', 'device_name': 'Linux', 'cookie': false});
   });
 
   test('unpaired apps send no credentials', () async {
@@ -176,5 +206,14 @@ void main() {
     expect(parsePairingUri(uri), ('https://oneup.example.com', 'K7QX-M2PD'));
     expect(parsePairingUri('https://example.com'), isNull);
     expect(parsePairingUri('oneup://pair?server=https://oneup.example.com'), isNull);
+    expect(parsePairingUri(setupUri('K7QX-M2PD')), isNull);
+  });
+
+  test('setup QR codes round trip and match the server log', () {
+    // The server logs exactly this link (state::setup_uri)
+    expect(setupUri('P4PE-AXN9-59VJ-5TD7-DCZX-DJM0'), 'oneup://setup?key=P4PE-AXN9-59VJ-5TD7-DCZX-DJM0');
+    expect(parseSetupUri('oneup://setup?key=P4PE-AXN9-59VJ-5TD7-DCZX-DJM0'), 'P4PE-AXN9-59VJ-5TD7-DCZX-DJM0');
+    expect(parseSetupUri('oneup://setup'), isNull);
+    expect(parseSetupUri(pairingUri('https://oneup.example.com', 'K7QX-M2PD')), isNull);
   });
 }

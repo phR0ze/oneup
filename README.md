@@ -36,6 +36,16 @@ Flutter app for point tracking
 
 ## User Journeys
 
+### First run setup
+A new server has no accounts. On startup it logs a one-time setup key at the info level
+(`podman logs <container>`); every restart before setup is done logs a new one.
+
+1. Open the app and enter the server address; the web app the server serves skips this
+2. The app sees the server is new and asks for the setup key and the admin username and password.
+   The first account is the admin, and the key also pairs the device it's entered on
+3. The key then stops working; pair every other device as below. Connecting to a server that
+   requires pairing asks for a pairing code instead, and an open server connects right away
+
 ### First run pairing
 Every phone, tablet and browser pairs with the server once and then has the contributor level:
 reading everything and adding points and rewards.
@@ -50,10 +60,11 @@ reading everything and adding points and rewards.
 4. Removing a device under `Settings > Devices` signs it out right away
 
 ### Admin access
-Managing users, roles, categories, actions and devices needs the admin password, entered with
-`Settings > Authorize` on a paired device. It opens a 15-minute admin session tied to that device.
+Managing users, roles, categories, actions and devices needs the admin username and password,
+entered with `Settings > Authorize` on a paired device. It opens a 15-minute admin session tied to that device.
 
-Turning on `AUTH_REQUIRED` locks everything but health checks, login and pairing to paired
+
+Turning on `AUTH_REQUIRED` locks everything but health checks, setup, login and pairing to paired
 devices. Pair your devices before turning it on; if every device is removed, turn it off to pair
 one again.
 

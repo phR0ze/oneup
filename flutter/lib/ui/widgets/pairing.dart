@@ -22,24 +22,58 @@ String pairingUri(String server, String code) =>
   return (server, code);
 }
 
+/// The server logs its one-time setup key as a QR code carrying `oneup://setup?key=<key>`
+String setupUri(String key) =>
+  Uri(scheme: 'oneup', host: 'setup', queryParameters: {'key': key}).toString();
+
+/// Read the setup key back out of a setup QR code
+String? parseSetupUri(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.scheme != 'oneup' || uri.host != 'setup') return null;
+  final key = uri.queryParameters['key'];
+  return key == null || key.isEmpty ? null : key;
+}
+
 /// Whether this platform can scan QR codes with a camera
 bool get canScanQr => !kIsWeb
   && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 /// Open the camera to scan a pairing QR code, returning its server address and code
 Future<(String, String)?> scanPairingQr(BuildContext context) {
-  return Navigator.of(context).push<(String, String)>(
-    MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _QrScanView()));
+  return Navigator.of(context).push<(String, String)>(MaterialPageRoute(fullscreenDialog: true,
+    builder: (_) => const _QrScanView<(String, String)>(
+      title: 'Scan Pairing Code',
+      hint: 'Point the camera at the QR code shown under Settings > Devices',
+      invalid: 'Not a OneUp pairing code',
+      parse: parsePairingUri,
+    )));
 }
 
-class _QrScanView extends StatefulWidget {
-  const _QrScanView();
+/// Open the camera to scan the setup key's QR code from the server log, returning the key
+Future<String?> scanSetupQr(BuildContext context) {
+  return Navigator.of(context).push<String>(MaterialPageRoute(fullscreenDialog: true,
+    builder: (_) => const _QrScanView<String>(
+      title: 'Scan Setup Key',
+      hint: 'Point the camera at the QR code in the server log',
+      invalid: 'Not a OneUp setup key',
+      parse: parseSetupUri,
+    )));
+}
+
+class _QrScanView<T> extends StatefulWidget {
+  const _QrScanView({required this.title, required this.hint, required this.invalid,
+    required this.parse});
+
+  final String title;
+  final String hint;     // What to point the camera at
+  final String invalid;  // Shown when a QR code isn't the expected kind
+  final T? Function(String) parse;
 
   @override
-  State<_QrScanView> createState() => _QrScanViewState();
+  State<_QrScanView<T>> createState() => _QrScanViewState<T>();
 }
 
-class _QrScanViewState extends State<_QrScanView> {
+class _QrScanViewState<T> extends State<_QrScanView<T>> {
   final _controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
   bool _done = false;
   String? _message;
@@ -53,14 +87,14 @@ class _QrScanViewState extends State<_QrScanView> {
   void _onDetect(BarcodeCapture capture) {
     if (_done) return;
     for (final barcode in capture.barcodes) {
-      final pairing = parsePairingUri(barcode.rawValue ?? '');
-      if (pairing != null) {
+      final value = widget.parse(barcode.rawValue ?? '');
+      if (value != null) {
         _done = true;
-        Navigator.of(context).pop(pairing);
+        Navigator.of(context).pop(value);
         return;
       }
     }
-    setState(() => _message = 'Not a OneUp pairing code');
+    setState(() => _message = widget.invalid);
   }
 
   @override
@@ -70,7 +104,7 @@ class _QrScanViewState extends State<_QrScanView> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Scan Pairing Code'),
+        title: Text(widget.title),
       ),
       body: Stack(
         children: [
@@ -96,7 +130,7 @@ class _QrScanViewState extends State<_QrScanView> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  _message ?? 'Point the camera at the QR code shown under Settings > Devices',
+                  _message ?? widget.hint,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, fontSize: 16),
                 ),

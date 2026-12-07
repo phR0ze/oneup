@@ -166,6 +166,7 @@ class _InputViewState extends State<InputView> {
                     obscureText: widget.obscureText,
                     decoration: InputDecoration(
                       labelText: widget.inputLabel,
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
                       labelStyle: TextStyle(color: Colors.black),
                       hintStyle: TextStyle(color: Colors.black45),
                       hintText: widget.hintText ?? widget.inputLabel,
@@ -181,6 +182,7 @@ class _InputViewState extends State<InputView> {
                       obscureText: widget.obscureText2,
                       decoration: InputDecoration(
                         labelText: widget.inputLabel2,
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
                         labelStyle: TextStyle(color: Colors.black),
                         hintStyle: TextStyle(color: Colors.black45),
                         hintText: widget.hintText2 ?? widget.inputLabel2,

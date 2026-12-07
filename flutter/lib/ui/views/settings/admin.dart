@@ -119,11 +119,13 @@ Future<void> authorizeAction(BuildContext context, AppState state) async {
   await showDialog<String>(context: context,
     builder: (dialogContext) => InputView(
       title: 'Authorize Action',
-      inputLabel: 'Admin Password',
+      inputLabel: 'Admin Username',
+      initialValue: state.adminUsername,
+      inputLabel2: 'Admin Password',
+      obscureText2: true,
       buttonName: 'Authorize',
-      obscureText: true,
-      onSubmit: (val, [String? _1, int? _2, bool? _3]) async {
-        await state.login(dialogContext, null, val.trim());
+      onSubmit: (username, [String? password, int? _2, bool? _3]) async {
+        await state.login(dialogContext, username.trim(), password ?? '');
       },
   ));
 }

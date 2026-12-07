@@ -2,12 +2,14 @@ use std::sync::Arc;
 use axum::{extract::State, response::IntoResponse, Json};
 use crate::{state, APP_NAME};
 
-/// Report that the server is up, and whether apps must pair before using it
+/// Report that the server is up, whether apps must pair before using it, and whether it still
+/// waits to be set up with its one-time setup key
 pub async fn get(State(state): State<Arc<state::State>>) -> impl IntoResponse
 {
   Json(serde_json::json!({
     "message": format!("{} API Services", APP_NAME),
     "auth_required": state.config().auth_required,
+    "setup_required": state.setup_required().await,
   }))
 }
 
@@ -38,5 +40,6 @@ mod tests
     assert_eq!(simple.message, "OneUp API Services");
     let health: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(health["auth_required"], false);
+    assert_eq!(health["setup_required"], false);
   }
 }

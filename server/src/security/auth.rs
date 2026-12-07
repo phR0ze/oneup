@@ -38,6 +38,9 @@ const DEVICE_TOKEN_BYTES: usize = 32;
 const PAIRING_CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const PAIRING_CODE_LEN: usize = 8;
 
+// Setup keys are 24 Crockford base32 characters (120 bits), shown as XXXX-XXXX-...
+const SETUP_KEY_LEN: usize = 24;
+
 // Role names
 pub const ADMIN_ROLE: &str = "admin";
 pub const CONTRIBUTOR_ROLE: &str = "contributor";
@@ -210,15 +213,18 @@ pub fn generate_device_token() -> errors::Result<String>
 /// Generate a new random pairing code formatted as XXXX-XXXX
 pub fn generate_pairing_code() -> errors::Result<String>
 {
-  // 256 is a multiple of the 32 letter alphabet, so masking each byte keeps the choice uniform
-  let bytes = random_bytes::<PAIRING_CODE_LEN>()?;
-  let code: String = bytes.iter().map(|b| PAIRING_CODE_ALPHABET[(b & 31) as usize] as char).collect();
-  Ok(format!("{}-{}", &code[..PAIRING_CODE_LEN / 2], &code[PAIRING_CODE_LEN / 2..]))
+  random_code::<PAIRING_CODE_LEN>()
 }
 
-/// Normalize a user-entered pairing code the Crockford way: ignore case, spaces and dashes, and
+/// Generate a random one-time key for setting up a new server, formatted as XXXX-XXXX-XXXX-...
+pub fn generate_setup_key() -> errors::Result<String>
+{
+  random_code::<SETUP_KEY_LEN>()
+}
+
+/// Normalize a user-entered pairing code or setup key the Crockford way: ignore case, spaces and dashes, and
 /// read the look-alikes O as 0 and I or L as 1
-pub fn normalize_pairing_code(code: &str) -> String
+pub fn normalize_code(code: &str) -> String
 {
   code.chars()
     .filter(|c| !c.is_whitespace() && *c != '-')
@@ -240,6 +246,15 @@ pub fn hash_secret(secret: &str) -> String
 // -------------------------------------------------------------------------------------------------
 // Helpers
 // -------------------------------------------------------------------------------------------------
+
+// Random Crockford base32 code of N characters, dash-separated in groups of 4
+fn random_code<const N: usize>() -> errors::Result<String>
+{
+  // 256 is a multiple of the 32 letter alphabet, so masking each byte keeps the choice uniform
+  let bytes = random_bytes::<N>()?;
+  let chars: Vec<char> = bytes.iter().map(|b| PAIRING_CODE_ALPHABET[(b & 31) as usize] as char).collect();
+  Ok(chars.chunks(4).map(|group| group.iter().collect::<String>()).collect::<Vec<_>>().join("-"))
+}
 
 // Fill an array from the system's secure random number generator
 fn random_bytes<const N: usize>() -> errors::Result<[u8; N]>
@@ -397,14 +412,24 @@ mod tests
   }
 
   #[test]
-  fn test_generate_and_normalize_pairing_code()
+  fn test_generate_and_normalize_code()
   {
     let code = generate_pairing_code().unwrap();
     assert_eq!(code.len(), 9);
     assert_eq!(&code[4..5], "-");
-    assert!(normalize_pairing_code(&code).bytes().all(|b| PAIRING_CODE_ALPHABET.contains(&b)));
-    assert_eq!(normalize_pairing_code(" k7qx-m2pd "), "K7QXM2PD");
-    assert_eq!(normalize_pairing_code("oil0"), "0110");
+    assert!(normalize_code(&code).bytes().all(|b| PAIRING_CODE_ALPHABET.contains(&b)));
+    assert_eq!(normalize_code(" k7qx-m2pd "), "K7QXM2PD");
+    assert_eq!(normalize_code("oil0"), "0110");
+  }
+
+  #[test]
+  fn test_generate_setup_key()
+  {
+    let key = generate_setup_key().unwrap();
+    assert_eq!(key.len(), 29);
+    assert!(key.split('-').all(|group| group.len() == 4
+      && group.bytes().all(|b| PAIRING_CODE_ALPHABET.contains(&b))));
+    assert_ne!(key, generate_setup_key().unwrap());
   }
 
   #[test]

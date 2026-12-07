@@ -1143,6 +1143,7 @@ dependencies = [
  "http-body-util",
  "jsonwebtoken",
  "log",
+ "qrcode",
  "regex",
  "ring",
  "serde",
@@ -1283,6 +1284,12 @@ checksum = "a31971752e70b8b2686d7e46ec17fb38dad4051d94024c88df49b667caea9c84"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quote"

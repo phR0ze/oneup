@@ -67,7 +67,7 @@ sqlx migrate add <name>        # Create a new migration
 
 **`src/main.rs`** — Non-async init, custom Tokio runtime, SIGINT/SIGTERM handling, WAL checkpoint on shutdown.
 
-**`src/state/`** — `Config` (IP, port, DB URL, web dir, log level) and `State` (SQLitePool + config). State init runs migrations and seeds the default admin user.
+**`src/state/`** — `Config` (IP, port, DB URL, web dir, log level) and `State` (SQLitePool + config + in-memory setup key). State init runs migrations and, while there are no users, logs a one-time setup key for creating the first (admin) account.
 
 **`src/routes/`** — Axum route definitions in three tiers wired in `routes/mod.rs`: public (health, login, pairing), contributor (any paired device; open while `AUTH_REQUIRED` is off) and admin (admin password session). Also CORS (`CORS_ORIGINS`) and tracing middleware.
 
@@ -77,7 +77,7 @@ sqlx migrate add <name>        # Create a new migration
 
 **`src/errors/`** — Custom `Error` type that maps to HTTP status codes and JSON responses.
 
-**`src/utils/observe.rs`** — Tracing/logging setup. Request/response bodies are logged at DEBUG level (`routes/mod.rs`), except for endpoints carrying secrets (`SENSITIVE_PATHS`: login, passwords, pairing, token exchange).
+**`src/utils/observe.rs`** — Tracing/logging setup. Request/response bodies are logged at DEBUG level (`routes/mod.rs`), except for endpoints carrying secrets (`SENSITIVE_PATHS`: setup, login, passwords, pairing, token exchange).
 
 **Migrations** live in `server/migrations/`. SQLx applies them automatically on startup.
 
@@ -99,7 +99,7 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 
 ### API Contract
 
-- Public: `GET /api/health` (reports `auth_required`), `POST /api/login`, `POST /api/devices/pair` (code → device token), `POST /api/devices/token` (device token → JWT + next device token)
+- Public: `GET /api/health` (reports `auth_required` and `setup_required`), `POST /api/setup` (setup key → first account, which is the admin, plus a device pairing for the device it's done on; works once), `POST /api/login`, `POST /api/devices/pair` (code → device token), `POST /api/devices/token` (device token → JWT + next device token)
 - Device tokens rotate on every exchange (OAuth refresh token rotation); reusing an old one removes the device. Browsers pair with `cookie: true` and keep the token in an HttpOnly cookie scoped to `/api/devices/token`; apps keep it in the platform keystore
 - Contributor (any paired device; open while `AUTH_REQUIRED` is off): reads, points and rewards, creating actions
 - Admin (JWT from the admin password, tied to the device it was entered on): users, passwords, roles, categories, editing actions, devices and pairing codes
@@ -120,12 +120,12 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 
 ## Environment Variables (Runtime)
 
-| Variable        | Default                        | Purpose                                                  |
-| --------------- | ------------------------------ | -------------------------------------------------------- |
-| `IP`            | `0.0.0.0`                      | Bind address                                             |
-| `PORT`          | `8080`                         | Listen port                                              |
-| `DATABASE_URL`  | `sqlite:///app/data/sqlite.db` | SQLite path                                              |
-| `WEB_APP_DIR`   | `./web`                        | Flutter web build directory                              |
-| `RUST_LOG`      | `info`                         | Log level (debug, info, warn, error)                     |
-| `AUTH_REQUIRED` | `false`                        | Require a paired device for all but health/login/pairing |
-| `CORS_ORIGINS`  | empty (same origin only)       | Comma-separated allowed origins, `*` for any             |
+| Variable        | Default                        | Purpose                                                        |
+| --------------- | ------------------------------ | -------------------------------------------------------------- |
+| `IP`            | `0.0.0.0`                      | Bind address                                                   |
+| `PORT`          | `8080`                         | Listen port                                                    |
+| `DATABASE_URL`  | `sqlite:///app/data/sqlite.db` | SQLite path                                                    |
+| `WEB_APP_DIR`   | `./web`                        | Flutter web build directory                                    |
+| `RUST_LOG`      | `info`                         | Log level (debug, info, warn, error)                           |
+| `AUTH_REQUIRED` | `false`                        | Require a paired device for all but health/setup/login/pairing |
+| `CORS_ORIGINS`  | empty (same origin only)       | Comma-separated allowed origins, `*` for any                   |

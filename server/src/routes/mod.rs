@@ -24,6 +24,7 @@ mod categories;
 mod points;
 mod rewards;
 mod devices;
+mod setup;
 
 /// Configure api routes
 pub(crate) fn init(state: Arc::<state::State>) -> Router 
@@ -32,9 +33,10 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
   let static_files = Router::new()
     .fallback_service(ServeDir::new(&state.config().web_app_dir));
 
-  // Open to anyone: checking the server, signing in and pairing a device
+  // Open to anyone: checking the server, setting up a new one, signing in and pairing a device
   let public_routes = Router::new()
     .route("/api/health", get(health::get))
+    .route("/api/setup", post(setup::setup))
     .route("/api/login", post(auth::login))
     .route("/api/devices/pair", post(devices::pair))
     .route("/api/devices/token", post(devices::token));
@@ -136,9 +138,9 @@ fn cors(origins: &str) -> cors::CorsLayer
 // -------------------------------------------------------------------------------------------------
 
 // Endpoints whose bodies carry secrets (passwords, password hashes, device tokens, JWTs, pairing
-// codes) and are never logged, whatever the log level
-const SENSITIVE_PATHS: &[&str] = &["/api/login", "/api/passwords", "/api/devices/pair",
-  "/api/devices/token", "/api/devices/pairing-codes"];
+// codes, the setup key) and are never logged, whatever the log level
+const SENSITIVE_PATHS: &[&str] = &["/api/setup", "/api/login", "/api/passwords",
+  "/api/devices/pair", "/api/devices/token", "/api/devices/pairing-codes"];
 
 // Whether the path is, or is below, one of the sensitive endpoints
 fn is_sensitive(path: &str) -> bool
@@ -238,7 +240,7 @@ mod tests
       .uri("/api/login")
       .header(header::CONTENT_TYPE, "application/json")
       .body(Body::from(serde_json::to_vec(&serde_json::json!(
-        model::LoginRequest { handle: "admin".to_string(), password: "admin".to_string() }
+        model::LoginRequest { handle: state::TEST_ADMIN_USERNAME.to_string(), password: state::TEST_ADMIN_PASSWORD.to_string() }
       )).unwrap())).unwrap();
     let res = init(state.clone()).oneshot(req).await.unwrap();
 
@@ -247,7 +249,7 @@ mod tests
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let login_response: model::LoginResponse = serde_json::from_slice(&bytes).unwrap();
 
-    let admin_user = db::user::fetch_by_handle(state.db(), "admin").await.unwrap();
+    let admin_user = db::user::fetch_by_handle(state.db(), state::TEST_ADMIN_USERNAME).await.unwrap();
     (admin_user, login_response.access_token)
   }
 
@@ -282,7 +284,7 @@ mod tests
   #[test]
   fn test_is_sensitive()
   {
-    for path in ["/api/login", "/api/passwords", "/api/passwords/3", "/api/devices/pair",
+    for path in ["/api/setup", "/api/login", "/api/passwords", "/api/passwords/3", "/api/devices/pair",
       "/api/devices/token", "/api/devices/pairing-codes"]
     {
       assert!(is_sensitive(path), "{path}");

@@ -27,21 +27,22 @@ class DeviceRemovedException implements Exception {
   String toString() => 'This device was removed from the server';
 }
 
-/// A JWT and when it expires
+/// A JWT, who it was issued to and when it expires
 class _Jwt {
   final String token;
+  final int? subject;  // User or device ID
   final int expiresAt; // Seconds since epoch
 
-  _Jwt(this.token, this.expiresAt);
+  _Jwt(this.token, this.subject, this.expiresAt);
 
-  /// Parse the expiry out of the token's payload
+  /// Parse the subject and expiry out of the token's payload
   static _Jwt? parse(String token) {
     try {
       final parts = token.split('.');
       if (parts.length != 3) return null;
       final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
-      final exp = (json.decode(payload) as Map<String, dynamic>)['exp'] as int;
-      return _Jwt(token, exp);
+      final claims = json.decode(payload) as Map<String, dynamic>;
+      return _Jwt(token, claims['sub'] as int?, claims['exp'] as int);
     } catch (_) {
       return null;
     }
@@ -75,7 +76,7 @@ class Api {
   Future<void> Function(String token)? onDeviceTokenRotated;
 
   // Auth endpoints that set their own Authorization header
-  static const _tokenPaths = {'/api/health', '/api/devices/pair', '/api/devices/token'};
+  static const _tokenPaths = {'/api/health', '/api/setup', '/api/devices/pair', '/api/devices/token'};
 
   // Constructor
   Api({ String? baseUrl, String? deviceToken, bool cookieAuth = false })
@@ -210,6 +211,9 @@ class Api {
     return _adminJwt?.validFor(Duration.zero) ?? false;
   }
 
+  /// ID of the user signed in for the admin session, if any
+  int? get adminUserId => _adminJwt?.subject;
+
   // Deauthorize the user
   void deauthorize() {
     _adminJwt = null;
@@ -220,10 +224,38 @@ class Api {
     return getOne<Simple>('/api/health', Simple.fromJson);
   }
 
-  /// Whether the server requires a paired device for everything but pairing and health checks
-  Future<bool> authRequired() async {
-    final response = await _authDio.get('/api/health');
-    return (response.data as Map<String, dynamic>)['auth_required'] == true;
+  /// Whether the server requires a paired device for everything but setup, pairing and health
+  /// checks, and whether it still waits to be set up with its one-time setup key
+  Future<({bool authRequired, bool setupRequired})> serverInfo() async {
+    final data = (await _authDio.get('/api/health')).data as Map<String, dynamic>;
+    return (authRequired: data['auth_required'] == true, setupRequired: data['setup_required'] == true);
+  }
+
+  /// Set up a new server with the setup key from its log: creates the first account, which is the
+  /// admin, and pairs this app as [deviceName]. Returns the device token and name like [pair];
+  /// doesn't switch to them.
+  Future<ApiRes<(String?, String), ApiErr>> setup({required String setupKey,
+    required String username, required String password, required String deviceName}) async
+  {
+    try {
+      final response = await _authDio.post('/api/setup', data: {
+        'setup_key': setupKey,
+        'username': username,
+        'password': password,
+        'device_name': deviceName,
+        'cookie': kIsWeb,
+      }, options: kIsWeb ? _withCredentials : null);
+      final data = response.data as Map<String, dynamic>;
+      return ApiRes.success((
+        data['device_token'] as String?,
+        (data['device'] as Map<String, dynamic>)['name'] as String,
+      ));
+    } on DioException catch (e) {
+      if (e.response?.data is Map<String, dynamic>) {
+        return ApiRes.error(ApiErr.fromJson(e.response!.data as Map<String, dynamic>));
+      }
+      rethrow;
+    }
   }
 
   // Update the given user's password

@@ -80,7 +80,7 @@ fn device_cookie(headers: &HeaderMap) -> Option<String>
 }
 
 // Attach the device token as an HttpOnly cookie that scripts can't read
-fn with_cookie(mut response: Response, token: &str) -> Response
+pub(crate) fn with_cookie(mut response: Response, token: &str) -> Response
 {
   set_cookie(&mut response, token, DEVICE_COOKIE_MAX_AGE);
   response
@@ -159,7 +159,7 @@ mod tests
   async fn admin_token(app: &Router, device_jwt: Option<&str>) -> (StatusCode, String)
   {
     let (status, body) = send(app, Method::POST, "/api/login", device_jwt,
-      Some(serde_json::json!({"handle": "admin", "password": "admin"}))).await;
+      Some(serde_json::json!({"handle": crate::state::TEST_ADMIN_USERNAME, "password": crate::state::TEST_ADMIN_PASSWORD}))).await;
     (status, body["access_token"].as_str().unwrap_or_default().to_string())
   }
 
@@ -341,7 +341,7 @@ mod tests
     let salt = [9u8; 16];
     let mut hash = [0u8; ring::digest::SHA256_OUTPUT_LEN];
     ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, std::num::NonZeroU32::new(100_000).unwrap(),
-      &salt, b"admin", &mut hash);
+      &salt, crate::state::TEST_ADMIN_PASSWORD.as_bytes(), &mut hash);
     sqlx::query("UPDATE password SET salt = ?, hash = ?")
       .bind(base64::encode(salt)).bind(base64::encode(hash)).execute(state.db()).await.unwrap();
 

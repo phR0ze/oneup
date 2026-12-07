@@ -39,7 +39,7 @@ class Layout extends StatelessWidget {
             // Hold off on views (and their API calls) until the server address is known
             child: switch (state.serverStatus) {
               ServerStatus.loading => const Center(child: CircularProgressIndicator()),
-              ServerStatus.unconfigured => const ServerSetupPrompt(),
+              ServerStatus.unconfigured || ServerStatus.setup => const ServerSetupPrompt(),
               ServerStatus.ready => view,
             },
           )),

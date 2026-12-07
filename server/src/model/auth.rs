@@ -57,3 +57,23 @@ pub struct ApiKey {
   pub created_at: chrono::DateTime<chrono::Local>,
   pub updated_at: chrono::DateTime<chrono::Local>,
 }
+
+/// Used during posts to set up a new server: creates the first account, which is the admin, and
+/// pairs the device it's done on
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SetupRequest {
+  pub setup_key: String,
+  pub username: String,
+  pub password: String,
+
+  /// Defaults to `<username>@oneup.local`
+  #[serde(default)]
+  pub email: Option<String>,
+
+  /// Name for the paired device
+  pub device_name: String,
+
+  /// Deliver the device token in an HttpOnly cookie instead of the body, for browsers
+  #[serde(default)]
+  pub cookie: bool,
+}

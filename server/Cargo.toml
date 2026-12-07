@@ -27,6 +27,9 @@ jsonwebtoken = "9.3.1"
 regex = "1.11.2"
 uuid = { version = "1.18.1", features = ["v4"] }
 
+# Terminal QR code for the setup key
+qrcode = { version = "0.15.0", default-features = false }
+
 # Pinning to 0.20.0 to avoid aweful new syntax
 base64 = "0.20.0"
 

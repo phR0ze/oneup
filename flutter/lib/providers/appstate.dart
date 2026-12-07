@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:oneup/const.dart';
@@ -18,13 +18,15 @@ import 'api.dart';
 
 /// Whether the app can talk to its server yet
 /// - unconfigured: no server address, or the server requires pairing and this device isn't paired
-enum ServerStatus { loading, unconfigured, ready }
+/// - setup: the server is new and waits for its first (admin) account, made with its setup key
+enum ServerStatus { loading, unconfigured, setup, ready }
 
 class AppState extends ChangeNotifier {
   static const _serverUrlKey = 'server_url';
   static const _deviceNameKey = 'device_name';
   static const _deviceTokenKey = 'device_token';
   static const _deviceCookieKey = 'device_cookie';
+  static const _adminUsernameKey = 'admin_username';
   static const _defaultUrl = 'http://localhost:8080';
 
   // Apps keep their device token in the platform keystore (Android Keystore, libsecret). Browsers
@@ -45,6 +47,14 @@ class AppState extends ChangeNotifier {
   bool _deviceRemoved = false;
   bool get deviceRemoved => _deviceRemoved;
 
+  // Whether a server address was saved; the web build always has its own server
+  bool _hasServer = false;
+  bool get hasServer => kIsWeb || _hasServer;
+
+  // Username last used for an admin session on this device, to pre-fill the next one
+  String? _adminUsername;
+  String? get adminUsername => _adminUsername;
+
   AppState() {
     _setApi(Api(baseUrl: _defaultUrl));
     _init();
@@ -61,6 +71,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final saved = kIsWeb ? null : prefs.getString(_serverUrlKey);
     _deviceName = prefs.getString(_deviceNameKey);
+    _adminUsername = prefs.getString(_adminUsernameKey);
     final token = await _readToken();
     final cookie = kIsWeb && (prefs.getBool(_deviceCookieKey) ?? false);
 
@@ -70,9 +81,11 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _hasServer = saved != null;
     _setApi(Api(baseUrl: saved ?? _defaultUrl, deviceToken: token, cookieAuth: cookie));
-    _serverStatus = !_api.isPaired && await _serverRequiresPairing(_api)
-      ? ServerStatus.unconfigured : ServerStatus.ready;
+    final info = await _serverInfo(_api);
+    _serverStatus = info.setupRequired ? ServerStatus.setup
+      : !_api.isPaired && info.authRequired ? ServerStatus.unconfigured : ServerStatus.ready;
     notifyListeners();
   }
 
@@ -112,12 +125,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // Whether the server only serves paired devices; an unreachable server is left to the views
-  Future<bool> _serverRequiresPairing(Api api) async {
+  // Whether the server only serves paired devices and whether it's new; an unreachable server is
+  // left to the views
+  Future<({bool authRequired, bool setupRequired})> _serverInfo(Api api) async {
     try {
-      return await api.authRequired();
+      return await api.serverInfo();
     } catch (_) {
-      return false;
+      return (authRequired: false, setupRequired: false);
     }
   }
 
@@ -162,6 +176,36 @@ class AppState extends ChangeNotifier {
     return _api.baseUrl.isEmpty ? Uri.base.origin : _api.baseUrl;
   }
 
+  /// Check the server at the given address and report what it needs from this device: setup with
+  /// its setup key when it's new, a pairing code when it requires one. Returns the normalized
+  /// address, or an error message.
+  Future<({String? error, String address, bool authRequired, bool setupRequired})>
+    probeServer(String address) async
+  {
+    if (!kIsWeb) {
+      address = normalizeServerAddress(address);
+      if (address.isEmpty) {
+        return (error: 'Server address cannot be empty', address: address, authRequired: false,
+          setupRequired: false);
+      }
+      final error = await checkServer(address);
+      if (error != null) {
+        return (error: error, address: address, authRequired: false, setupRequired: false);
+      }
+    }
+    try {
+      final info = await Api(baseUrl: kIsWeb ? null : address).serverInfo();
+      return (error: null, address: address, authRequired: info.authRequired,
+        setupRequired: info.setupRequired);
+    } catch (e) {
+      return (error: 'Could not check the server: $e', address: address, authRequired: false,
+        setupRequired: false);
+    }
+  }
+
+  /// Whether the given address is the server this app already uses
+  bool isCurrentServer(String address) => kIsWeb || (_hasServer && address == _api.baseUrl);
+
   /// Connect to a server and pair with a code, or without one if the server allows that;
   /// returns an error message or null on success
   Future<String?> connect(String address, String code) async {
@@ -188,17 +232,66 @@ class AppState extends ChangeNotifier {
       if (res.isError) return res.error?.message ?? 'Pairing failed';
       (token, name) = res.data!;
       cookie = kIsWeb;
-    } else if (token == null && !cookie && await _serverRequiresPairing(api)) {
+    } else if (token == null && !cookie && (await _serverInfo(api)).authRequired) {
       return 'Enter a pairing code from Settings > Devices on an admin device';
     }
 
     // Save the server, then the pairing for it
-    if (!kIsWeb) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_serverUrlKey, address);
-    }
-    await _savePairing(token: token, cookie: cookie, name: name);
+    await _saveServer(address);
+    await _usePairing(api, token, cookie, name);
+    return null;
+  }
 
+  /// Set up a new server with the setup key from its log: create the first account, which is the
+  /// admin, pair this device and open an admin session; returns an error message or null
+  Future<String?> setupServer(String address, String setupKey, String username, String password) async {
+    final api = Api(baseUrl: kIsWeb ? null : address);
+    final ApiRes<(String?, String), ApiErr> res;
+    try {
+      res = await api.setup(setupKey: setupKey.trim(), username: username.trim(),
+        password: password, deviceName: _defaultDeviceName);
+    } catch (e) {
+      return 'Setup failed: $e';
+    }
+    if (res.isError) return res.error?.message ?? 'Setup failed';
+    final (token, name) = res.data!;
+    await _saveServer(address);
+    await _usePairing(api, token, kIsWeb, name);
+
+    // The account was just created, so a failed login here only means no admin session yet
+    try {
+      if (!(await _api.login(handle: username.trim(), password: password)).isError) {
+        await _saveAdminUsername(username.trim());
+      }
+    } catch (_) {}
+    notifyListeners();
+    return null;
+  }
+
+  // Name this device gets when it sets up a new server; admins can rename it under Devices
+  static String get _defaultDeviceName {
+    if (kIsWeb) return 'Browser';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'Android',
+      TargetPlatform.iOS => 'iOS',
+      TargetPlatform.linux => 'Linux',
+      TargetPlatform.macOS => 'macOS',
+      TargetPlatform.windows => 'Windows',
+      TargetPlatform.fuchsia => 'Fuchsia',
+    };
+  }
+
+  // Remember the server address; the web build always uses the server it was served by
+  Future<void> _saveServer(String address) async {
+    if (kIsWeb) return;
+    _hasServer = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_serverUrlKey, address);
+  }
+
+  // Save the pairing and switch to the given API client with it
+  Future<void> _usePairing(Api api, String? token, bool cookie, String? name) async {
+    await _savePairing(token: token, cookie: cookie, name: name);
     api
       ..deviceToken = token
       ..cookieAuth = cookie;
@@ -207,7 +300,12 @@ class AppState extends ChangeNotifier {
     _deviceRemoved = false;
     _serverStatus = ServerStatus.ready;
     notifyListeners();
-    return null;
+  }
+
+  Future<void> _saveAdminUsername(String username) async {
+    _adminUsername = username;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_adminUsernameKey, username);
   }
 
   Widget currentView = const RangeView(range: Range.today);
@@ -255,9 +353,14 @@ class AppState extends ChangeNotifier {
   // * Assuming there is only one admin user
   // **********************************************************************************************
   Future<void> updateAdminPassword(BuildContext context, String password, Function()? onSuccess) async {
+    final userId = _api.adminUserId;
+    if (userId == null) {
+      utils.showSnackBarFailure(context, 'Authorize first to change the admin password');
+      return;
+    }
     if (utils.notEmpty(context, password)) {
       await _mutate<void>(context,
-        () => _api.createPassword(1, password),
+        () => _api.createPassword(userId, password),
         onSuccess,
         'Password updated successfully!',
         'Password update failed',
@@ -266,10 +369,11 @@ class AppState extends ChangeNotifier {
   }
 
   // Login to the API
-  Future<void> login(BuildContext context, String? handle, String password) async {
+  Future<void> login(BuildContext context, String handle, String password) async {
     try {
-      final res = await _api.login(handle: handle ?? "admin", password: password);
+      final res = await _api.login(handle: handle, password: password);
       if (!res.isError) {
+        await _saveAdminUsername(handle);
         notifyListeners();
         Navigator.pop(context);
         utils.showSnackBarSuccess(context, 'Login successful!');
