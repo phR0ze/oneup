@@ -115,7 +115,7 @@ class _ServerSetupDialogState extends State<_ServerSetupDialog> {
             onSubmitted: (_) => _connect(),
             decoration: InputDecoration(
               labelText: 'Server address',
-              hintText: 'http://192.168.x.x:8080',
+              hintText: 'https://oneup-vpn.example.com',
               errorText: _error,
               errorMaxLines: 3,
               border: const OutlineInputBorder(),
