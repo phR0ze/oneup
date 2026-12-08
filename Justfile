@@ -7,6 +7,8 @@ yellow := `tput setaf 3 2>/dev/null || true`
 cyan := `tput setaf 6 2>/dev/null || true`
 nc   := `tput sgr0 2>/dev/null || true`
 project_path := `pwd`
+# The one version for the server, image and app; `just bump` changes it
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -n1`
 just := just_executable()
 
 # List available commands
@@ -138,18 +140,48 @@ check target='deps':
         ;;
     esac
 
-# Publish the docker image to ghcr.io
+# Bump the version of the server, image and app: just bump [patch|minor|major]
+bump level='patch':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    IFS=. read -r major minor patch <<< "{{version}}"
+    case "{{level}}" in
+      major) major=$((major + 1)); minor=0; patch=0 ;;
+      minor) minor=$((minor + 1)); patch=0 ;;
+      patch) patch=$((patch + 1)) ;;
+      *) echo "{{red}}Unknown level: {{level}}{{nc}}"; echo "Usage: just bump [patch|minor|major]"; exit 1 ;;
+    esac
+    new="$major.$minor.$patch"
+    # The app's build number goes up with every bump so Android installs it as an upgrade
+    build=$(sed -n 's/^version: .*+\([0-9]*\)$/\1/p' flutter/pubspec.yaml)
+    build=$((build + 1))
+    sed -i "0,/^version = \".*\"$/s//version = \"$new\"/" server/Cargo.toml
+    sed -i "/^name = \"oneup-server\"$/{n;s/^version = \".*\"$/version = \"$new\"/}" server/Cargo.lock
+    sed -i "s/^version: .*/version: $new+$build/" flutter/pubspec.yaml
+    echo "{{cyan}}:: Bumped {{version}} -> $new{{nc}} (app build $build)"
+
+# Publish the docker image to ghcr.io as the current version and latest
 publish:
-    @echo "{{cyan}}:: Publishing image on Github...{{nc}}"
-    @echo " > Tagging image for Github..."
+    @echo "{{cyan}}:: Publishing image {{version}} on Github...{{nc}}"
+    podman tag oneup ghcr.io/phr0ze/oneup:{{version}}
     podman tag oneup ghcr.io/phr0ze/oneup:latest
+    podman push ghcr.io/phr0ze/oneup:{{version}}
     podman push ghcr.io/phr0ze/oneup:latest
 
-# Build the web app and image, then publish it to ghcr.io
-release: (build "web") (build "image") publish
-    @echo "{{green}}:: Released ghcr.io/phr0ze/oneup:latest{{nc}}"
-    @echo " > Update the digest and hash pinned in nixos-config from:"
-    @echo "   {{cyan}}nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/phr0ze/oneup --image-tag latest{{nc}}"
+# Build the web app and image from a clean, untagged version, publish it and tag it v<version>
+release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -z "$(git status --porcelain)" ]] || { echo "{{red}}Commit or stash changes before releasing{{nc}}"; exit 1; }
+    ! git rev-parse -q --verify "refs/tags/v{{version}}" >/dev/null \
+      || { echo "{{red}}v{{version}} is already released; run 'just bump' first{{nc}}"; exit 1; }
+    {{just}} build web
+    {{just}} build image
+    {{just}} publish
+    git tag "v{{version}}"
+    echo "{{green}}:: Released ghcr.io/phr0ze/oneup:{{version}}, tagged v{{version}} locally{{nc}}"
+    echo " > Update the digest and hash pinned in nixos-config from:"
+    echo "   {{cyan}}nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/phr0ze/oneup --image-tag {{version}}{{nc}}"
 
 # Load the built image into dive for viewing the fs
 dive:

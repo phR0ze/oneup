@@ -22,6 +22,7 @@ Commands:
               --name <name>       Name the paired device gets (default: \"New device\")
               --server <address>  Address the app connects to, e.g. https://oneup.example.com;
                                   also prints a QR code carrying it and the code for the app
+  version   Print the version
   help      Show this help
 
 The server's own environment (DATABASE_URL etc.) selects the database, so run commands where the
@@ -33,6 +34,7 @@ server runs, e.g. `podman exec <container> /app/oneup pair --name Laptop`.
 pub(crate) enum Command {
   Serve,
   Pair { name: String, server: Option<String> },
+  Version,
   Help,
 }
 
@@ -43,6 +45,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command>
   match args.next().as_deref() {
     None => Ok(Command::Serve),
     Some("help" | "-h" | "--help") => Ok(Command::Help),
+    Some("version" | "-V" | "--version") => Ok(Command::Version),
     Some("pair") => {
       let (mut name, mut server) = (None, None);
       while let Some(arg) = args.next() {
@@ -172,6 +175,7 @@ mod tests
     assert_eq!(parse(args(&[])).unwrap(), Command::Serve);
     assert_eq!(parse(args(&["help"])).unwrap(), Command::Help);
     assert_eq!(parse(args(&["--help"])).unwrap(), Command::Help);
+    assert_eq!(parse(args(&["--version"])).unwrap(), Command::Version);
     assert_eq!(parse(args(&["pair", "-h"])).unwrap(), Command::Help);
     assert_eq!(parse(args(&["pair"])).unwrap(), pair_cmd(DEFAULT_DEVICE_NAME, None));
     assert_eq!(parse(args(&["pair", "--name", "Laptop", "--server", "https://oneup.example.com/"])).unwrap(),

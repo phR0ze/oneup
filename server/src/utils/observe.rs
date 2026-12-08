@@ -28,7 +28,7 @@ pub(crate) fn init(service_name: &str, config: &Config)
 
     // Log the initialization details
     log::set_max_level(config.rust_log.clone());
-    log::info!("Starting {}...", service_name);
+    log::info!("Starting {} {}...", service_name, env!("CARGO_PKG_VERSION"));
     log::info!("Tracing initialized...");
     log::debug!(" - Base filter: {}", filter_str);
     log::debug!(" - Log level: {}", config.rust_log);

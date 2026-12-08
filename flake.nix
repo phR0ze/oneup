@@ -44,7 +44,8 @@
     # Builds the OneUp server project and stores its binary in result/bin/
     bin = pkgs.rustPlatform.buildRustPackage {
       pname = "oneup";
-      version = "0.1.0";
+      # The one version for the server, image and app lives in server/Cargo.toml
+      version = (builtins.fromTOML (builtins.readFile ./server/Cargo.toml)).package.version;
       src = pkgs.lib.cleanSource ./server;
       cargoLock = { lockFile = ./server/Cargo.lock; };
       nativeBuildInputs = with pkgs; [ pkg-config ];

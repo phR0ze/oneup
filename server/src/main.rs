@@ -22,6 +22,7 @@ fn main() -> anyhow::Result<()>
 
   match command {
     cli::Command::Help => print!("{}", cli::USAGE),
+    cli::Command::Version => println!("oneup {}", env!("CARGO_PKG_VERSION")),
     cli::Command::Serve => {
       // Init configuration and observability
       let config = state::config::init()?;

@@ -142,9 +142,14 @@ A named volume picks up the right owner on its own. A host directory must be wri
 
 2. [Log into the GHCR](https://github.com/phR0ze/tech-docs/blob/main/src/development/version_control/github/README.md#log-into-the-ghcr)
 
-3. Build and publish the image
+3. Bump the version, which the server, image and app share, and commit it
    ```bash
-   $ just release   # runs: just build web, just build image, just publish
+   $ just bump minor   # or: patch, major
+   ```
+
+4. Build and publish the image as `:<version>` and `:latest`, then tag the commit `v<version>`
+   ```bash
+   $ just release      # refuses with uncommitted changes or an already tagged version
    ```
 
 ### Build Android app
