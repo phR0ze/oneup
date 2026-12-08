@@ -118,7 +118,7 @@ pub(crate) async fn init(config: model::Config) -> Result<State>
     log::info!("No accounts yet: set up this server from the app with this key");
     log::info!("    setup key: {key}");
     log::info!("Type it in, or scan this QR code in the app's setup screen:");
-    for line in setup_qr(&key)? {
+    for line in terminal_qr(&setup_uri(&key))? {
       log::info!("    {line}");
     }
     log::info!("It creates the admin account and pairs the device it's entered on.");
@@ -135,12 +135,12 @@ pub(crate) fn setup_uri(key: &str) -> String
   format!("oneup://setup?key={key}")
 }
 
-// Render the setup key's link as a QR code for the terminal, two modules per character. Light
-// modules are drawn as blocks, so it reads correctly on the usual dark terminal background.
-fn setup_qr(key: &str) -> Result<Vec<String>>
+/// Render a link as a QR code for the terminal, two modules per character. Light modules are drawn
+/// as blocks, so it reads correctly on the usual dark terminal background.
+pub(crate) fn terminal_qr(text: &str) -> Result<Vec<String>>
 {
-  let code = QrCode::with_error_correction_level(setup_uri(key).as_bytes(), EcLevel::L)
-    .map_err(|e| anyhow!("rendering the setup QR code: {e}"))?;
+  let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::L)
+    .map_err(|e| anyhow!("rendering the QR code: {e}"))?;
   let image = code.render::<Dense1x2>()
     .dark_color(Dense1x2::Light)
     .light_color(Dense1x2::Dark)
@@ -170,7 +170,7 @@ pub(crate) async fn create_admin(db: &SqlitePool, username: &str, email: &str, p
 }
 
 /// Connect to the database and apply any pending migrations
-async fn open(db_url: &str) -> Result<SqlitePool>
+pub(crate) async fn open(db_url: &str) -> Result<SqlitePool>
 {
   let db = connect(db_url).await?;
 
@@ -280,7 +280,7 @@ mod tests
     assert_eq!(setup_uri(key), "oneup://setup?key=P4PE-AXN9-59VJ-5TD7-DCZX-DJM0");
 
     // Version 3 (29 modules) plus a 4 module quiet zone on each side, two rows per line
-    let lines = setup_qr(key).unwrap();
+    let lines = terminal_qr(&setup_uri(key)).unwrap();
     assert_eq!(lines.len(), (29 + 8 + 1) / 2);
     assert!(lines.iter().all(|l| l.chars().count() == 29 + 8));
   }

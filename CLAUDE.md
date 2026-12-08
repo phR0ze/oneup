@@ -51,6 +51,7 @@ just build image             # Build Docker image via Nix and load into podman
 just release                 # Build web and image, then publish (build web, build image, publish)
 just install android [debug] # Build and install APK on the USB-connected device
 just run [server|chrome|android|mobile|image]  # Run dev targets or the Docker container
+just pair [name] [server]    # Print a pairing code (and QR) from the running container
 just publish                 # Push image to ghcr.io/phr0ze/oneup
 just clean [build|images]    # Remove build output or dangling images
 just check deps              # Check Rust dependencies for security advisories (cargo-deny)
@@ -68,6 +69,8 @@ sqlx migrate add <name>        # Create a new migration
 ### Backend (`server/`)
 
 **`src/main.rs`** — Non-async init, custom Tokio runtime, SIGINT/SIGTERM handling, WAL checkpoint on shutdown.
+
+**`src/cli.rs`** — Subcommands; no arguments runs the server. `pair [--name] [--server]` prints a one-time pairing code (and a QR code with `--server`) from the server's own database, to pair a device when none is left (`podman exec <container> /app/oneup pair`, `just pair`).
 
 **`src/state/`** — `Config` (IP, port, DB URL, web dir, log level) and `State` (SQLitePool + config + in-memory setup key). State init runs migrations and, while there are no users, logs a one-time setup key for creating the first (admin) account.
 

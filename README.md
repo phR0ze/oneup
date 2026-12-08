@@ -65,10 +65,21 @@ entered with `Settings > Authorize` on a paired device. It opens a 15-minute adm
 
 
 `AUTH_REQUIRED` is on by default: everything but health checks, setup, login and pairing needs a
-paired device. Setup pairs the first device; pair the rest from it. If every device is removed,
-set `AUTH_REQUIRED=false` to pair one again, then turn it back on. With it off, anyone who can
+paired device. Setup pairs the first device; pair the rest from it. With it off, anyone who can
 reach the server can read every user and change points and rewards, and the server logs a warning
 at startup.
+
+### Pairing from the server
+If no paired device is left to create codes from, print one on the server host instead. It's the
+same one-time code as under `Settings > Devices`, created in the server's database while it runs:
+
+```bash
+$ podman exec <container> /app/oneup pair --name Laptop --server https://oneup.example.com
+$ just pair Laptop https://oneup.example.com    # the container started by `just run image`
+```
+
+`--server` is the address the app connects to; with it the command also prints a QR code the app
+can scan. Browsers only need the code. The device still needs the admin password for admin access.
 
 ## Deployment
 

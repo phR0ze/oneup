@@ -1,3 +1,4 @@
+mod cli;
 mod errors;
 mod db;
 mod model;
@@ -11,12 +12,32 @@ const APP_NAME: &str = "OneUp";
 // Keeping non-async for configuration and observability
 fn main() -> anyhow::Result<()> 
 {
-  // Init configuration and observability
-  let config = state::config::init()?;
-  utils::observe::init(APP_NAME, &config);
+  let command = match cli::parse(std::env::args().skip(1)) {
+    Ok(command) => command,
+    Err(e) => {
+      eprintln!("Error: {e}\n\n{}", cli::USAGE);
+      std::process::exit(2);
+    }
+  };
 
-  // Start the api server
-  serve(config)?;
+  match command {
+    cli::Command::Help => print!("{}", cli::USAGE),
+    cli::Command::Serve => {
+      // Init configuration and observability
+      let config = state::config::init()?;
+      utils::observe::init(APP_NAME, &config);
+
+      // Start the api server
+      serve(config)?;
+    }
+
+    // Admin tasks print to the terminal rather than the server's log
+    cli::Command::Pair { name, server } => {
+      let config = state::config::init()?;
+      tokio::runtime::Builder::new_current_thread().enable_all().build()?
+        .block_on(cli::pair(&config, &name, server.as_deref()))?;
+    }
+  }
 
   Ok(())
 }
@@ -86,38 +107,3 @@ fn serve(config: model::Config) -> anyhow::Result<()>
 
   Ok(())
 }
-
-// use std::env;
-
-// fn main() {
-//   // Handle help command
-//   if env::args().len() == 1 || env::args().any(|x| x == "--help" || x == "-h") {
-//     usage();
-//     return;
-//   }
-
-//   // Handle other commands
-//   if let Some(cmd) = std::env::args().nth(1) {
-//     match cmd.as_str() {
-//       "token" => {
-//         log::info!("Generate a new api token...");
-//       }
-//       "run" => {
-//         log::info!("Running the project...");
-//         // Add run logic here
-//       }
-//       _ => {
-//         usage();
-//         return;
-//       }
-//     }
-//   }
-// }
-
-// /// Command line usage
-// fn usage() {
-//   println!("Usage: ./oneup [command]");
-//   println!("Commands:");
-//   println!("  token   Generate a new api token");
-//   println!("  run     Run the api server");
-// } 

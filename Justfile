@@ -111,6 +111,17 @@ run target='image':
         ;;
     esac
 
+# Print a pairing code and QR code from the running container: just pair [name] [server-address]
+[positional-arguments]
+pair name='New device' server='':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    id=$(podman ps --format '{{{{.ID}} {{{{.Image}}' | awk '$2 ~ /(^|\/)oneup(:|$)/ {print $1; exit}')
+    [[ -n "$id" ]] || { echo "{{red}}No running oneup container (start one with 'just run image'){{nc}}"; exit 1; }
+    args=(pair --name "${1:-New device}")
+    [[ -n "${2:-}" ]] && args+=(--server "$2")
+    podman exec "$id" /app/oneup "${args[@]}"
+
 # Run checks: just check [deps]
 check target='deps':
     #!/usr/bin/env bash
