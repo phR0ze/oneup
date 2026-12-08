@@ -94,7 +94,10 @@ run target='image':
         ;;
       image)
         echo "{{cyan}}:: Running docker image...{{nc}}"
-        podman run --rm -v "{{project_path}}/db:/app/data" -p 8080:80 oneup
+        # keep-id maps your user to the container's so it can write the bind-mounted db/
+        podman run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+          --memory=256m --pids-limit=128 --userns=keep-id:uid=65532,gid=65532 \
+          -v "{{project_path}}/db:/app/data" -p 127.0.0.1:8080:8080 oneup
         ;;
       *)
         echo "{{red}}Unknown run target: {{target}}{{nc}}"

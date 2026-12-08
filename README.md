@@ -64,9 +64,11 @@ Managing users, roles, categories, actions and devices needs the admin username 
 entered with `Settings > Authorize` on a paired device. It opens a 15-minute admin session tied to that device.
 
 
-Turning on `AUTH_REQUIRED` locks everything but health checks, setup, login and pairing to paired
-devices. Pair your devices before turning it on; if every device is removed, turn it off to pair
-one again.
+`AUTH_REQUIRED` is on by default: everything but health checks, setup, login and pairing needs a
+paired device. Setup pairs the first device; pair the rest from it. If every device is removed,
+set `AUTH_REQUIRED=false` to pair one again, then turn it back on. With it off, anyone who can
+reach the server can read every user and change points and rewards, and the server logs a warning
+at startup.
 
 ## Deployment
 
@@ -80,6 +82,29 @@ $ just build image
 ```bash
 $ just run image
 ```
+
+This runs the image hardened (see below) on `http://127.0.0.1:8080` with `db/` as its data dir.
+
+### Run hardened
+The image runs as the unprivileged user `65532:65532` on port `8080`, and only `/app/data` is
+writable. Run it with a read-only root filesystem, no capabilities and a memory cap, and reach it
+only through your reverse proxy's network rather than publishing a host port:
+
+```bash
+$ podman network create proxy        # once; attach your reverse proxy to it too
+$ podman run -d --name oneup --network proxy \
+    --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --memory=256m --pids-limit=128 \
+    -v oneup-data:/app/data ghcr.io/phr0ze/oneup:latest
+```
+
+The proxy then forwards to `http://oneup:8080`. If you must publish a port, bind it to loopback,
+e.g. `-p 127.0.0.1:8080:8080`.
+
+A named volume picks up the right owner on its own. A host directory must be writable by `65532`:
+`sudo chown 65532:65532 /path/to/data` for rootful podman, or add
+`--userns=keep-id:uid=65532,gid=65532` to rootless podman to map your user onto it.
 
 ### Publish docker image
 1. [Create a Personal Access Token (PAT) in Github](https://github.com/phR0ze/tech-docs/blob/main/src/development/version_control/github/README.md#create-pat-for-ghcr)
@@ -117,7 +142,9 @@ The module creates a dedicated user, an isolated podman network, and a persisten
 `/var/lib/oneup/data` mapped to `/app/data` inside the container.
 
 The service listens on port `2002` by default (host-side) and forwards to port `8080` in the
-container. Override with `services.oci.oneup.port = <port>;` in your config.
+container. Override with `services.oci.oneup.port = <port>;` in your config. The module runs the
+container as its own app user (overriding the image's `65532`) with the
+[hardening flags](#run-hardened).
 
 1. Push changes to github
    ```bash

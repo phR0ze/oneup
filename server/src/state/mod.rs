@@ -104,6 +104,14 @@ pub(crate) async fn init(config: model::Config) -> Result<State>
   let db = open(&config.database_url).await?;
   let state = State::new(config, db);
 
+  if !state.config().auth_required {
+    log::warn!("================================================================");
+    log::warn!("AUTH_REQUIRED is off: anyone who can reach this server can read");
+    log::warn!("every user, and add, edit or delete any points and rewards.");
+    log::warn!("Unset AUTH_REQUIRED or set it to true unless that's intended.");
+    log::warn!("================================================================");
+  }
+
   if !db::user::any(state.db()).await? {
     let key = state.start_setup().await?;
     log::info!("================================================================");

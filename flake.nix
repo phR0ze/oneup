@@ -52,10 +52,13 @@
       doCheck = false; # Optional: skip tests if needed
     };
 
+    # Unprivileged user and group the container runs as (the distroless "nonroot" ID)
+    appUid = 65532;
+
     # Build out the app directory organized as desired and ensure we copy the actual content from the 
     # /nix/store path to get a clean copy else extra /nix/store items will end up in the Docker image
     fs = pkgs.runCommand "oneup-fs" {} ''
-      mkdir -p $out/app/data $out/app/web
+      mkdir -p $out/app/web
       cp -L ${bin}/bin/oneup-server $out/app/oneup
       cp -rL ${webDir}/* $out/app/web
     '';
@@ -66,26 +69,32 @@
     packages.fs = fs; # having a target allows for examining the result locally
 
     # Run: `nix build .#image`
-    packages.image = pkgs.dockerTools.buildImage {
+    # Runs as an unprivileged user on 8080 with only /app/data writable by it, so the container
+    # also works with a read-only root filesystem (see README "Run hardened")
+    packages.image = pkgs.dockerTools.buildLayeredImage {
       name = "oneup";
       tag = "latest";
-      copyToRoot = pkgs.buildEnv {
-        name = "image-root";
-        paths = [ fs ];
-        pathsToLink = [ "/" ];
-      };
+      contents = [ fs ];
+      fakeRootCommands = ''
+        mkdir -p ./app/data ./tmp
+        chown ${toString appUid}:${toString appUid} ./app/data
+        chmod 0700 ./app/data
+        chmod 1777 ./tmp
+      '';
       config = {
         Cmd = [ "/app/oneup" ];
+        User = "${toString appUid}:${toString appUid}";
         Env = [
           "IP=0.0.0.0"
-          "PORT=80"
+          "PORT=8080"           # Unprivileged port; no CAP_NET_BIND_SERVICE needed
           "RUST_LOG=info"       # Debug logs request and response bodies
           "WEB_APP_DIR=/app/web"
           "DATABASE_URL=sqlite:///app/data/sqlite.db"
+          "AUTH_REQUIRED=true"  # Only paired devices may use the API
         ];
         WorkingDir = "/app";
         Volumes = { "/app/data" = {}; };
-        ExposedPorts = { "80/tcp" = {}; };
+        ExposedPorts = { "8080/tcp" = {}; };
       };
     };
 

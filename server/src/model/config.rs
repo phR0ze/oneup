@@ -10,14 +10,20 @@ pub struct Config {
   pub web_app_dir: String,
   pub rust_log: LevelFilter,
 
-  /// Require a paired device for every API call except health, login and pairing
-  #[serde(default)]
+  /// Require a paired device for every API call except health, setup, login and pairing. On
+  /// unless turned off explicitly, since leaving it off opens reads and point/reward edits to anyone.
+  #[serde(default = "default_auth_required")]
   pub auth_required: bool,
 
   /// Comma-separated origins allowed to call the API from another site, `*` for any; empty
   /// allows only the server's own web app
   #[serde(default)]
   pub cors_origins: String,
+}
+
+fn default_auth_required() -> bool
+{
+  true
 }
 
 impl Config {
@@ -34,5 +40,28 @@ impl Config {
       auth_required: false,
       cors_origins: String::new(),
     }
+  }
+}
+
+#[cfg(test)]
+mod tests
+{
+  use super::*;
+
+  fn vars(extra: &[(&str, &str)]) -> Vec<(String, String)>
+  {
+    [("IP", "127.0.0.1"), ("PORT", "8080"), ("DATABASE_URL", "sqlite::memory:"),
+      ("WEB_APP_DIR", "web"), ("RUST_LOG", "info")].iter().chain(extra)
+      .map(|(k, v)| (k.to_string(), v.to_string())).collect()
+  }
+
+  #[test]
+  fn test_auth_required_defaults_on()
+  {
+    let config: Config = envy::from_iter(vars(&[])).unwrap();
+    assert!(config.auth_required);
+
+    let config: Config = envy::from_iter(vars(&[("AUTH_REQUIRED", "false")])).unwrap();
+    assert!(!config.auth_required);
   }
 }
