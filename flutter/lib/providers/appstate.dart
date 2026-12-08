@@ -233,7 +233,7 @@ class AppState extends ChangeNotifier {
       (token, name) = res.data!;
       cookie = kIsWeb;
     } else if (token == null && !cookie && (await _serverInfo(api)).authRequired) {
-      return 'Enter a pairing code from Settings > Devices on an admin device';
+      return 'Enter a pairing code from Settings > Devices';
     }
 
     // Save the server, then the pairing for it

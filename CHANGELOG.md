@@ -1,5 +1,8 @@
 ## Changelog
 
+### 0.2.1
+* 2026.12.08 - Simpler pairing prompt text
+
 ### 0.2.0
 * 2026.12.08 - One version for the server, image and app; images published as `:<version>` and `:latest`
 * 2026.12.08 - Print device pairing codes from the server with `oneup pair`

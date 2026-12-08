@@ -28,7 +28,7 @@ class _ServerSetupPromptState extends State<ServerSetupPrompt> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    const pairText = 'Pair it with a code from Settings > Devices on an admin device';
+    const pairText = 'Pair it with a code from Settings > Devices';
     final (icon, title, text, button) = switch (state) {
       _ when state.serverStatus == ServerStatus.setup => (Icons.admin_panel_settings,
         'Set up this server', 'Create the admin account with the setup key from the server log',
@@ -343,7 +343,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
         _field(_confirm, 'Confirm Password', obscure: true),
       ], _busy ? 'Setting up...' : 'Set Up'),
       _Step.pair => (kIsWeb ? 'Pair This Browser' : 'Pair This Device', [
-        _note('Enter a pairing code from Settings > Devices on an admin device'),
+        _note('Enter a pairing code from Settings > Devices'),
         _field(_code, 'Pairing Code', hint: 'XXXX-XXXX', autofocus: true,
           helper: _authRequired ? null : 'Optional: this server works without pairing'),
       ], _busy ? 'Pairing...' : 'Pair'),
