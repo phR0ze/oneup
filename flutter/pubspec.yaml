@@ -1,7 +1,7 @@
 name: oneup
 description: "Point management"
 publish_to: 'none'
-version: 0.2.2+4
+version: 0.2.3+5
 environment:
   sdk: ^3.13.0
 

@@ -1,5 +1,8 @@
 ## Changelog
 
+### 0.2.3
+* 2026.12.08 - This Device first in Settings, its icon aligned with the others
+
 ### 0.2.2
 * 2026.12.08 - OneUp mushroom as the Android and web app icon; app named OneUp
 * 2026.12.08 - Sharper OneUp logo in the app
