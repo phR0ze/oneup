@@ -1,5 +1,8 @@
 ## Changelog
 
+### 0.2.2
+* 2026.12.08 - OneUp mushroom as the Android and web app icon; app named OneUp
+
 ### 0.2.1
 * 2026.12.08 - Simpler pairing prompt text
 * 2026.12.08 - `just release` also builds the Android APK

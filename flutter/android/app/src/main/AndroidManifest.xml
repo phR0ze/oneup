@@ -2,7 +2,7 @@
     <!-- Required in release builds to reach the OneUp server -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="oneup"
+        android:label="OneUp"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
