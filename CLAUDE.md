@@ -48,6 +48,7 @@ just build android [debug]   # Build Android APK (release default) to build/oneu
 just build bin               # Build Rust binary only
 just build fs                # Build filesystem layout for Docker
 just build image             # Build Docker image via Nix and load into podman
+just release                 # Build web and image, then publish (build web, build image, publish)
 just install android [debug] # Build and install APK on the USB-connected device
 just run [server|chrome|android|mobile|image]  # Run dev targets or the Docker container
 just publish                 # Push image to ghcr.io/phr0ze/oneup

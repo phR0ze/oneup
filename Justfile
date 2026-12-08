@@ -134,6 +134,12 @@ publish:
     podman tag oneup ghcr.io/phr0ze/oneup:latest
     podman push ghcr.io/phr0ze/oneup:latest
 
+# Build the web app and image, then publish it to ghcr.io
+release: (build "web") (build "image") publish
+    @echo "{{green}}:: Released ghcr.io/phr0ze/oneup:latest{{nc}}"
+    @echo " > Update the digest and hash pinned in nixos-config from:"
+    @echo "   {{cyan}}nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/phr0ze/oneup --image-tag latest{{nc}}"
+
 # Load the built image into dive for viewing the fs
 dive:
     @echo "{{cyan}}:: Load the image result into dive for viewing the fs...{{nc}}"

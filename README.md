@@ -133,9 +133,7 @@ A named volume picks up the right owner on its own. A host directory must be wri
 
 3. Build and publish the image
    ```bash
-   $ just build web
-   $ just build image
-   $ just publish
+   $ just release   # runs: just build web, just build image, just publish
    ```
 
 ### Build Android app
