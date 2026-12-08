@@ -28,7 +28,8 @@ build target mode='release':
         ;;
       web|flutter)
         echo "{{cyan}}:: Building flutter web app (release mode)...{{nc}}"
-        (cd flutter && flutter build web --release)
+        # Bundle CanvasKit instead of loading it from gstatic, so the server's CSP can stay 'self'
+        (cd flutter && flutter build web --release --no-web-resources-cdn)
         echo " > Staging web files at {{cyan}}server/web{{nc}}..."
         rm -rf server/web
         cp -r flutter/build/web server/web
@@ -81,7 +82,7 @@ run target='image':
         ;;
       chrome)
         echo "{{cyan}}:: Running flutter dev server with hot reload in Chrome...{{nc}}"
-        cd flutter && flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8080
+        cd flutter && flutter run -d chrome --web-port=5555 --dart-define=API_BASE_URL=http://localhost:8080
         ;;
       android)
         echo "{{cyan}}:: Running flutter on connected Android device...{{nc}}"

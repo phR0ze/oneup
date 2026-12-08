@@ -4,7 +4,7 @@ use axum::{
   http::{self, HeaderMap, StatusCode}, response::IntoResponse,
 };
 
-use crate::{db, state, model, errors::Error, routes::Json, security::auth};
+use crate::{db, state, model, errors::{Error, ErrorKind}, routes::Json, security::auth};
 
 /// Login a user and generate a token to be used in subsequent requests
 ///
@@ -24,15 +24,22 @@ pub async fn login(State(state): State<Arc<state::State>>, headers: HeaderMap,
     _ => None,
   };
 
-  // Get user data, converting errors into Unauthorized responses
-  let user = db::user::fetch_by_handle(state.db(), &dto.handle).await.map_err(|_| unauthorized())?;
+  // Look up the user and their password. An unknown user, or one without a password, still costs
+  // a full password hash, so neither the reply nor its timing tells which users exist.
+  let account = match db::user::fetch_by_handle(state.db(), &dto.handle).await {
+    Ok(user) => db::password::fetch_active(state.db(), user.id).await.ok().map(|password| (user, password)),
+    Err(_) => None,
+  };
+  let credential = account.as_ref()
+    .map(|(_, password)| model::Credential { salt: password.salt.clone(), hash: password.hash.clone() });
+  let outdated = auth::verify_password(credential, &dto.password).await
+    .map_err(|e| if e.kind == ErrorKind::Unauthorized { unauthorized() } else { e })?;
+  let Some((user, password)) = account else { return Err(unauthorized()) };
   let roles = db::user::roles(state.db(), user.id).await.map_err(|_| unauthorized())?;
-  let password = db::password::fetch_active(state.db(), user.id).await.map_err(|_| unauthorized())?;
 
-  // Validate user credentials
-  let credential = model::Credential { salt: password.salt, hash: password.hash };
-  if auth::verify_password(&credential, &dto.password)? {
-    let creds = auth::hash_password(&dto.password)?;
+  // Upgrade passwords stored with an older algorithm or cost
+  if outdated {
+    let creds = auth::hash_password(&dto.password).await?;
     db::password::rehash(state.db(), password.id, &creds.salt, &creds.hash).await?;
     log::info!("Upgraded password hash for user [{}]", user.username);
   }
@@ -155,7 +162,7 @@ mod tests
 
     // Create user and insert password
     let user_id = db::user::insert(state.db(), &name, &email).await.unwrap();
-    let creds = auth::hash_password(&password).unwrap();
+    let creds = auth::hash_password(&password).await.unwrap();
     db::password::insert(state.db(), user_id, &creds.salt, &creds.hash).await.unwrap();
 
     // Attempt to login with incorrect password

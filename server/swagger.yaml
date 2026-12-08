@@ -412,12 +412,6 @@ paths:
                   id:
                     type: integer
                     example: 123
-                  salt:
-                    type: string
-                    example: "randomsaltvalue"
-                  hash:
-                    type: string
-                    example: "hashedpasswordvalue"
                   user_id:
                     type: integer
                     example: 1
@@ -447,12 +441,6 @@ paths:
                     id:
                       type: integer
                       example: 123
-                    salt:
-                      type: string
-                      example: "randomsaltvalue"
-                    hash:
-                      type: string
-                      example: "hashedpasswordvalue"
                     user_id:
                       type: integer
                       example: 1
@@ -481,12 +469,6 @@ paths:
                   id:
                     type: integer
                     example: 123
-                  salt:
-                    type: string
-                    example: "randomsaltvalue"
-                  hash:
-                    type: string
-                    example: "hashedpasswordvalue"
                   user_id:
                     type: integer
                     example: 1

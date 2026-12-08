@@ -216,16 +216,79 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     utils.showSnackBarSuccess(context, 'Setup key scanned, now create the admin account');
   }
 
-  // Scan a pairing QR code, which carries both the server address and the code
+  // Scan a pairing QR code, which carries both the server address and the code. A code for
+  // another server than the one being paired with could come from anyone, and a fake server could
+  // ask for the admin password, so its host is shown and connecting waits for a confirm tap.
   Future<void> _scan() async {
     final scanned = await scanPairingQr(context);
     if (scanned == null || !mounted) return;
-    final (address, code) = scanned;
+    final address = AppState.normalizeServerAddress(scanned.$1);
+    final code = scanned.$2;
+    if (address != _server) {
+      final host = serverHost(address);
+      if (host == null) {
+        utils.showSnackBarFailure(context, 'The QR code has no valid server address');
+        return;
+      }
+      if (!await _confirmServer(address, host) || !mounted) return;
+    }
     setState(() {
       _address.text = address;
       _code.text = code;
     });
     await _run(() => _state.connect(address, code), _pairedMessage);
+  }
+
+  // Ask whether to trust the server a scanned QR code points to
+  Future<bool> _confirmServer(String address, String host) async {
+    final textTheme = Theme.of(context).textTheme;
+    final insecure = Uri.parse(address).scheme != 'https';
+    final confirmed = await showDialog<bool>(context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        title: const Text('Connect to this server?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('This QR code pairs with a different server:', style: textTheme.bodyMedium),
+            const SizedBox(height: 12),
+            Center(child: SelectableText(host, textAlign: TextAlign.center,
+              style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold))),
+            Center(child: Text(address, textAlign: TextAlign.center,
+              style: textTheme.bodySmall?.copyWith(color: Colors.black54))),
+            if (insecure) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                const Icon(Icons.warning_amber, color: Colors.orange),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Not encrypted: anyone on the network can read and change '
+                  'what is sent', style: textTheme.bodySmall)),
+              ]),
+            ],
+            const SizedBox(height: 12),
+            Text('Only connect if this is your OneUp server. A fake server could ask for your '
+              'admin password.', style: textTheme.bodyMedium),
+          ],
+        ),
+        actions: [
+          TextButton(
+            style: ButtonStyle(foregroundColor: WidgetStateProperty.all(Colors.black)),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            style: ButtonStyle(
+              backgroundColor: WidgetStateProperty.all(Colors.green),
+              foregroundColor: WidgetStateProperty.all(Colors.white),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   Widget _field(TextEditingController controller, String label, {String? hint, String? helper,

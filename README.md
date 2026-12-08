@@ -102,6 +102,21 @@ $ podman run -d --name oneup --network proxy \
 The proxy then forwards to `http://oneup:8080`. If you must publish a port, bind it to loopback,
 e.g. `-p 127.0.0.1:8080:8080`.
 
+Setup, login and pairing are rate limited per client (10 a minute) and across all clients (30 a
+minute). The device token exchange has its own per-client budget (20 a minute) and no global one,
+so failed logins can't stop devices from renewing their sessions. Behind a reverse proxy every
+client has the proxy's address, so set `TRUST_PROXY=true` to key on the address the proxy appends
+to `X-Forwarded-For` instead. Only do that when the server can't be reached except through the
+proxy, or clients could fake it.
+Password hashing runs at most two at a time (64 MiB each), so the 256 MiB cap holds under load.
+
+Every response carries a strict Content-Security-Policy (`'self'` only, `frame-ancestors 'none'`),
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`.
+`just build web` builds with `--no-web-resources-cdn` and the Roboto font is bundled, so the web app
+loads nothing from Google's CDNs. Characters Roboto lacks, such as emoji, show as boxes on the web.
+Set HSTS on the proxy that terminates TLS, e.g.
+`Strict-Transport-Security: max-age=31536000; includeSubDomains`.
+
 A named volume picks up the right owner on its own. A host directory must be writable by `65532`:
 `sudo chown 65532:65532 /path/to/data` for rootful podman, or add
 `--userns=keep-id:uid=65532,gid=65532` to rootless podman to map your user onto it.

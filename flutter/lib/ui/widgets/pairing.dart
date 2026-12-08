@@ -22,6 +22,14 @@ String pairingUri(String server, String code) =>
   return (server, code);
 }
 
+/// The part of a server address to show when asking whether to trust it: the host, with the port
+/// when one is given, or null when the address has no host
+String? serverHost(String address) {
+  final uri = Uri.tryParse(address);
+  if (uri == null || uri.host.isEmpty) return null;
+  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+}
+
 /// The server logs its one-time setup key as a QR code carrying `oneup://setup?key=<key>`
 String setupUri(String key) =>
   Uri(scheme: 'oneup', host: 'setup', queryParameters: {'key': key}).toString();

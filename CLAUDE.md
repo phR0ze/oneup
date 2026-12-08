@@ -70,11 +70,11 @@ sqlx migrate add <name>        # Create a new migration
 
 **`src/state/`** — `Config` (IP, port, DB URL, web dir, log level) and `State` (SQLitePool + config + in-memory setup key). State init runs migrations and, while there are no users, logs a one-time setup key for creating the first (admin) account.
 
-**`src/routes/`** — Axum route definitions in three tiers wired in `routes/mod.rs`: public (health, login, pairing), contributor (any paired device; open to anyone if `AUTH_REQUIRED` is turned off) and admin (admin password session). Also CORS (`CORS_ORIGINS`) and tracing middleware.
+**`src/routes/`** — Axum route definitions in three tiers wired in `routes/mod.rs`: public (health, login, pairing), contributor (any paired device; open to anyone if `AUTH_REQUIRED` is turned off) and admin (admin password session). Setup, login and pairing are rate limited per client and globally; the token exchange per client only, with its own budget (`routes/ratelimit.rs`, `TRUST_PROXY`). Also CORS (`CORS_ORIGINS`), security headers (strict `'self'` CSP; the web build uses `--no-web-resources-cdn` and bundles Roboto so nothing loads from Google's CDNs) and tracing middleware.
 
 **`src/db/`** — SQLx data access layer. One module per entity (user, password, role, action, category, point, reward, apikey, device). All functions are async.
 
-**`src/security/auth.rs`** — All algorithm choices in one place: Argon2id password hashing (legacy PBKDF2 hashes are upgraded on login), HS512 JWTs (15-minute expiry), device tokens and pairing codes (stored as SHA-384 hashes).
+**`src/security/auth.rs`** — All algorithm choices in one place: Argon2id password hashing on the blocking pool, at most 2 at once to cap memory (legacy PBKDF2 hashes are upgraded on login; unknown users still cost a hash), HS512 JWTs (15-minute expiry), device tokens and pairing codes (stored as SHA-384 hashes).
 
 **`src/errors/`** — Custom `Error` type that maps to HTTP status codes and JSON responses.
 
@@ -130,4 +130,5 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 | `WEB_APP_DIR`   | `./web`                        | Flutter web build directory                                    |
 | `RUST_LOG`      | `info`                         | Log level (debug, info, warn, error)                           |
 | `AUTH_REQUIRED` | `true`                         | Require a paired device for all but health/setup/login/pairing |
-| `CORS_ORIGINS`  | empty (same origin only)       | Comma-separated allowed origins, `*` for any                   |
+| `CORS_ORIGINS`  | empty (same origin only)       | Comma-separated origins (with cookies), `*` any (no cookies)   |
+| `TRUST_PROXY`   | `false`                        | Rate limit by the proxy-appended `X-Forwarded-For` address     |

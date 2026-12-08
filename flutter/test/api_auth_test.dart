@@ -209,6 +209,14 @@ void main() {
     expect(parsePairingUri(setupUri('K7QX-M2PD')), isNull);
   });
 
+  test('server host shown before trusting a scanned server', () {
+    expect(serverHost('https://oneup.example.com'), 'oneup.example.com');
+    expect(serverHost('http://192.168.1.10:8080'), '192.168.1.10:8080');
+    expect(serverHost('https://oneup.example.com@evil.example.net/path'), 'evil.example.net');
+    expect(serverHost('not a url'), isNull);
+    expect(serverHost(''), isNull);
+  });
+
   test('setup QR codes round trip and match the server log', () {
     // The server logs exactly this link (state::setup_uri)
     expect(setupUri('P4PE-AXN9-59VJ-5TD7-DCZX-DJM0'), 'oneup://setup?key=P4PE-AXN9-59VJ-5TD7-DCZX-DJM0');

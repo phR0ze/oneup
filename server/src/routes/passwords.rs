@@ -11,7 +11,7 @@ pub async fn create(State(state): State<Arc<state::State>>,
   auth::check_password_policy(&dto.password)?;
 
   // Create and store the new password for the user
-  let creds = auth::hash_password(&dto.password)?;
+  let creds = auth::hash_password(&dto.password).await?;
   db::password::insert(state.db(), dto.user_id, &creds.salt, &creds.hash).await?;
 
   Ok(StatusCode::CREATED)
@@ -114,19 +114,19 @@ mod tests
 
     assert_eq!(res.status(), StatusCode::OK);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let passwords: Vec<model::Password> = serde_json::from_slice(&bytes).unwrap();
+    let passwords: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let passwords = passwords.as_array().unwrap();
     assert_eq!(passwords.len(), 2);
-    assert_eq!(passwords[1].id, 2);
-    assert_eq!(passwords[1].user_id, user_id_1);
-    assert_eq!(passwords[1].salt, salt1);
-    assert_eq!(passwords[1].hash, hash1);
-    assert!(passwords[1].created_at <= chrono::Local::now());
+    assert_eq!(passwords[1]["id"], 2);
+    assert_eq!(passwords[1]["user_id"], user_id_1);
+    assert_eq!(passwords[0]["id"], 3);
+    assert_eq!(passwords[0]["user_id"], user_id_1);
 
-    assert_eq!(passwords[0].id, 3);
-    assert_eq!(passwords[0].user_id, user_id_1);
-    assert_eq!(passwords[0].salt, salt2);
-    assert_eq!(passwords[0].hash, hash2);
-    assert!(passwords[0].created_at <= chrono::Local::now());
+    // Salts and hashes never leave the server
+    for password in passwords {
+      let fields: Vec<&str> = password.as_object().unwrap().keys().map(String::as_str).collect();
+      assert_eq!(fields, ["created_at", "id", "user_id"]);
+    }
   }
 
   #[tokio::test]
@@ -150,12 +150,11 @@ mod tests
 
     assert_eq!(res.status(), StatusCode::OK);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let password: model::Password = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(password.id, 2); // account for admin pass
-    assert_eq!(password.user_id, user_id);
-    assert_eq!(password.salt, salt1);
-    assert_eq!(password.hash, hash1);
-    assert!(password.created_at <= chrono::Local::now());
+    let password: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(password["id"], 2); // account for admin pass
+    assert_eq!(password["user_id"], user_id);
+    assert!(password.get("salt").is_none());
+    assert!(password.get("hash").is_none());
   }
 
   #[tokio::test]

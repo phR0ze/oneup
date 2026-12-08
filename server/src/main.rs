@@ -58,7 +58,9 @@ fn serve(config: model::Config) -> anyhow::Result<()>
       });
 
       // Start the server with graceful shutdown
-      let server = axum::serve(listener, router.into_make_service())
+      let server = axum::serve(listener,
+        // Connect info gives rate limiting the client's address
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
           shutdown_rx.await.ok();
           log::info!("Graceful shutdown initiated, waiting for connections to close...");

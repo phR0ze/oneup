@@ -320,7 +320,7 @@ mod tests
   {
     let state = crate::state::test().await;
     let user_id = db::user::insert(state.db(), "kiddo", "kiddo@example.com").await.unwrap();
-    let creds = auth::hash_password("password123").unwrap();
+    let creds = auth::hash_password("password123").await.unwrap();
     db::password::insert(state.db(), user_id, &creds.salt, &creds.hash).await.unwrap();
 
     let app = routes::init(state);

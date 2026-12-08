@@ -157,7 +157,7 @@ pub(crate) async fn create_admin(db: &SqlitePool, username: &str, email: &str, p
 {
   let id = db::user::insert(db, username, email).await?;
   let result: errors::Result<()> = async {
-    let creds = auth::hash_password(password)?;
+    let creds = auth::hash_password(password).await?;
     db::password::insert(db, id, &creds.salt, &creds.hash).await?;
     let role = db::role::fetch_by_name(db, auth::ADMIN_ROLE).await?;
     db::user::assign_roles(db, id, vec![role.id]).await

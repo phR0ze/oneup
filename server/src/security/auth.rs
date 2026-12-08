@@ -22,6 +22,11 @@ const ARGON2_PARAMS: (u32, u32, u32) = (64 * 1024, 3, 4);
 #[cfg(test)]
 const ARGON2_PARAMS: (u32, u32, u32) = (256, 1, 1); // Keep the test suite fast
 
+// Most Argon2id hashes computed at once. Each holds its full memory cost (64 MiB) while it runs,
+// so this caps password hashing at 128 MiB however many logins arrive; the rest wait their turn.
+const MAX_CONCURRENT_HASHES: usize = 2;
+static HASH_PERMITS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_CONCURRENT_HASHES);
+
 // Legacy PBKDF2 settings, only used to verify passwords stored before Argon2id; a successful login
 // replaces them with an Argon2id hash
 static PBKDF2_ALG: pbkdf2::Algorithm = pbkdf2::PBKDF2_HMAC_SHA256;
@@ -75,7 +80,46 @@ fn argon2() -> errors::Result<argon2::Argon2<'static>>
 /// - The hash is a PHC string (`$argon2id$v=19$m=...,t=...,p=...$salt$hash`) that records the
 ///   parameters, so they can be raised later without breaking existing passwords
 /// - The salt is returned separately as well since the password table stores it in its own column
-pub fn hash_password(password: &str) -> errors::Result<model::Credential>
+/// - Runs on the blocking thread pool, at most `MAX_CONCURRENT_HASHES` at a time
+pub async fn hash_password(password: &str) -> errors::Result<model::Credential>
+{
+  let password = password.to_string();
+  run_hash(move || hash_password_now(&password)).await
+}
+
+/// Verify the password against the stored credential
+/// - Argon2id PHC hashes are verified with the parameters they record
+/// - Anything else is a legacy PBKDF2-HMAC-SHA256 hash with a separate base64 salt
+/// - Without a credential (unknown user, or no password set) the password is hashed anyway and
+///   then rejected, so the reply takes as long as for a wrong password and doesn't reveal which
+///   users exist
+/// - Returns whether the credential should be replaced with a fresh Argon2id hash
+/// - Runs on the blocking thread pool, at most `MAX_CONCURRENT_HASHES` at a time
+pub async fn verify_password(credential: Option<model::Credential>, password: &str) -> errors::Result<bool>
+{
+  let password = password.to_string();
+  run_hash(move || match credential {
+    Some(credential) => verify_password_now(&credential, &password),
+    None => {
+      hash_password_now(&password)?;
+      Err(verification_failed())
+    }
+  }).await
+}
+
+// Run a password hash on the blocking thread pool once a permit is free. The permit moves into
+// the task, so a client that hangs up mid-hash can't start another one before this one finishes.
+async fn run_hash<T: Send + 'static>(f: impl FnOnce() -> errors::Result<T> + Send + 'static)
+  -> errors::Result<T>
+{
+  let permit = HASH_PERMITS.acquire().await.map_err(|_| internal("Password hashing is unavailable"))?;
+  tokio::task::spawn_blocking(move || {
+    let _permit = permit;
+    f()
+  }).await.map_err(|_| internal("Password hashing failed"))?
+}
+
+fn hash_password_now(password: &str) -> errors::Result<model::Credential>
 {
   let salt = SaltString::encode_b64(&random_bytes::<16>()?)
     .map_err(|_| internal("Failed to encode password salt"))?;
@@ -88,17 +132,11 @@ pub fn hash_password(password: &str) -> errors::Result<model::Credential>
   })
 }
 
-/// Verify the password against the stored credential
-/// - Argon2id PHC hashes are verified with the parameters they record
-/// - Anything else is a legacy PBKDF2-HMAC-SHA256 hash with a separate base64 salt
-/// - Returns whether the credential should be replaced with a fresh Argon2id hash
-pub fn verify_password(credential: &model::Credential, password: &str) -> errors::Result<bool>
+fn verify_password_now(credential: &model::Credential, password: &str) -> errors::Result<bool>
 {
-  let failed = || errors::Error::http(StatusCode::UNAUTHORIZED, "Password verification failed");
-
   if credential.hash.starts_with("$argon2") {
-    let parsed = PasswordHash::new(&credential.hash).map_err(|_| failed())?;
-    argon2()?.verify_password(password.as_bytes(), &parsed).map_err(|_| failed())?;
+    let parsed = PasswordHash::new(&credential.hash).map_err(|_| verification_failed())?;
+    argon2()?.verify_password(password.as_bytes(), &parsed).map_err(|_| verification_failed())?;
 
     // Rehash when the stored hash was made with different settings than the current ones
     let current = argon2::Params::try_from(&parsed).ok();
@@ -112,8 +150,13 @@ pub fn verify_password(credential: &model::Credential, password: &str) -> errors
     PBKDF2_ALG, PBKDF2_ITERS,
     &base64::decode(&credential.salt)?,
     password.as_bytes(),
-    &base64::decode(&credential.hash)?).map_err(|_| failed())?;
+    &base64::decode(&credential.hash)?).map_err(|_| verification_failed())?;
   Ok(true)
+}
+
+fn verification_failed() -> errors::Error
+{
+  errors::Error::http(StatusCode::UNAUTHORIZED, "Password verification failed")
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -376,21 +419,40 @@ mod tests
     assert_eq!(err.kind, errors::ErrorKind::Unauthorized);
   }
 
-  #[test]
-  fn test_hash_and_verify_password()
+  #[tokio::test]
+  async fn test_hash_and_verify_password()
   {
     let password  = "test123";
-    let credential = hash_password(&password).unwrap();
+    let credential = hash_password(&password).await.unwrap();
     assert!(credential.hash.starts_with("$argon2id$"));
-    assert_eq!(verify_password(&credential, &password).unwrap(), false);
+    assert_eq!(verify_password(Some(credential.clone()), &password).await.unwrap(), false);
 
-    let err = verify_password(&credential, "foobar").unwrap_err();
+    let err = verify_password(Some(credential), "foobar").await.unwrap_err();
     assert_eq!(err.kind, errors::ErrorKind::Unauthorized);
     assert_eq!(err.msg, "Password verification failed");
   }
 
-  #[test]
-  fn test_verify_legacy_pbkdf2_password_needs_rehash()
+  #[tokio::test]
+  async fn test_verify_password_without_credential_fails_like_a_wrong_password()
+  {
+    let err = verify_password(None, "test123").await.unwrap_err();
+    assert_eq!(err.kind, errors::ErrorKind::Unauthorized);
+    assert_eq!(err.msg, "Password verification failed");
+  }
+
+  #[tokio::test]
+  async fn test_concurrent_hashes_all_complete()
+  {
+    let tasks: Vec<_> = (0..4 * MAX_CONCURRENT_HASHES)
+      .map(|i| tokio::spawn(async move { hash_password(&format!("password{i}")).await }))
+      .collect();
+    for task in tasks {
+      assert!(task.await.unwrap().is_ok());
+    }
+  }
+
+  #[tokio::test]
+  async fn test_verify_legacy_pbkdf2_password_needs_rehash()
   {
     let password = "test123";
     let salt = [7u8; 16];
@@ -398,8 +460,8 @@ mod tests
     pbkdf2::derive(PBKDF2_ALG, PBKDF2_ITERS, &salt, password.as_bytes(), &mut hash);
     let credential = model::Credential { salt: base64::encode(&salt), hash: base64::encode(&hash) };
 
-    assert_eq!(verify_password(&credential, password).unwrap(), true);
-    assert!(verify_password(&credential, "foobar").is_err());
+    assert_eq!(verify_password(Some(credential.clone()), password).await.unwrap(), true);
+    assert!(verify_password(Some(credential), "foobar").await.is_err());
   }
 
   #[test]

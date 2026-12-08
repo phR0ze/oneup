@@ -7,7 +7,7 @@ use axum::{
   routing::{get, post, put}, Router
 };
 use tower_http::{
-  cors, trace::TraceLayer, services::ServeDir,
+  cors, trace::TraceLayer, services::ServeDir, set_header::SetResponseHeaderLayer,
 };
 use uuid::Uuid;
 use http_body_util::BodyExt;
@@ -26,6 +26,7 @@ mod points;
 mod rewards;
 mod devices;
 mod setup;
+mod ratelimit;
 
 /// Configure api routes
 pub(crate) fn init(state: Arc::<state::State>) -> Router 
@@ -34,13 +35,20 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
   let static_files = Router::new()
     .fallback_service(ServeDir::new(&state.config().web_app_dir));
 
-  // Open to anyone: checking the server, setting up a new one, signing in and pairing a device
-  let public_routes = Router::new()
-    .route("/api/health", get(health::get))
+  // Open to anyone: checking the server, setting up a new one, signing in and pairing a device.
+  // The routes that check secrets are rate limited against guessing and password hashing floods;
+  // the token exchange gets its own budget so failed logins can't block devices from renewing.
+  let trust_proxy = state.config().trust_proxy;
+  let guessable_routes = Router::new()
     .route("/api/setup", post(setup::setup))
     .route("/api/login", post(auth::login))
-    .route("/api/devices/pair", post(devices::pair))
+    .route("/api/devices/pair", post(devices::pair));
+  let token_routes = Router::new()
     .route("/api/devices/token", post(devices::token));
+  let public_routes = Router::new()
+    .route("/api/health", get(health::get))
+    .merge(ratelimit::limit(guessable_routes, &ratelimit::GUESSABLE, trust_proxy))
+    .merge(ratelimit::limit(token_routes, &ratelimit::TOKEN_EXCHANGE, trust_proxy));
 
   // Any paired device (everyone while AUTH_REQUIRED is off): reading, and adding points and rewards
   let contributor_routes = Router::new()
@@ -78,7 +86,7 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
     .layer(middleware::from_fn_with_state(state.clone(), auth::admin));
 
   // Merge all routers into the final router
-  Router::new()
+  let router = Router::new()
     .merge(static_files)
     .merge(public_routes)
     .merge(contributor_routes)
@@ -86,6 +94,7 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
 
     // Allow cross-origin requests only from the configured origins, e.g. the Flutter dev server
     .layer(cors(&state.config().cors_origins))
+
 
     // Add custom middleware to log request and response bodies on debug level
     .layer(middleware::from_fn(log_bodies_on_debug))
@@ -112,23 +121,52 @@ pub(crate) fn init(state: Arc::<state::State>) -> Router
       })
     )
     // Add the state layer to access application state
-    .with_state(state)
+    .with_state(state);
+
+  // Browser hardening for the web app and every API reply, including errors and rejections
+  SECURITY_HEADERS.into_iter().fold(router, |router, (name, value)| {
+    router.layer(SetResponseHeaderLayer::overriding(name, header::HeaderValue::from_static(value)))
+  })
 }
 
+// Content-Security-Policy for the web app, which is built with `--no-web-resources-cdn` so that
+// everything it loads comes from this server
+// - 'wasm-unsafe-eval' lets the browser compile CanvasKit's WebAssembly
+// - Flutter's web engine adds <style> elements and style attributes at runtime, hence
+//   style-src 'unsafe-inline'; scripts stay 'self' only, which is what blocks injected script
+// - frame-ancestors 'none' stops other sites from framing the app (clickjacking)
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
+  style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+  connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; \
+  frame-ancestors 'none'";
+
+// Security headers set on every response, outermost first. HSTS belongs on the TLS-terminating
+// reverse proxy, since only it knows the app is reached over HTTPS.
+const SECURITY_HEADERS: [(header::HeaderName, &str); 4] = [
+  (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
+  (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+  (header::REFERRER_POLICY, "no-referrer"),
+  (header::X_FRAME_OPTIONS, "DENY"), // For browsers that predate frame-ancestors
+];
+
 // CORS for the configured comma-separated origins, `*` for any; none leaves the API same-origin only
-// - Credentials are allowed so the browser device cookie works from e.g. the Flutter dev server.
-//   The cookie is SameSite=Strict, so other sites still can't use it.
-// - With credentials the CORS spec forbids wildcards, so origins, methods and headers are echoed
+// - Listed origins may send credentials, so the browser device cookie works from e.g. the Flutter
+//   dev server. The cookie is SameSite=Strict, which keeps other sites out but not sibling
+//   subdomains, so only origins listed by name get it.
+// - `*` allows any origin without credentials: bearer-token calls work, but the device cookie is
+//   never sent, so no other site can exchange it for a JWT
+// - With credentials the CORS spec forbids wildcards, so methods and headers are echoed
 fn cors(origins: &str) -> cors::CorsLayer
 {
   let origins: Vec<&str> = origins.split(',').map(str::trim).filter(|o| !o.is_empty()).collect();
-  let allow_origin = if origins.contains(&"*") {
-    cors::AllowOrigin::mirror_request()
-  } else {
-    cors::AllowOrigin::list(origins.iter().filter_map(|o| o.parse::<header::HeaderValue>().ok()))
-  };
+  if origins.contains(&"*") {
+    return cors::CorsLayer::new()
+      .allow_origin(cors::Any)
+      .allow_methods(cors::Any)
+      .allow_headers(cors::Any);
+  }
   cors::CorsLayer::new()
-    .allow_origin(allow_origin)
+    .allow_origin(cors::AllowOrigin::list(origins.iter().filter_map(|o| o.parse::<header::HeaderValue>().ok())))
     .allow_methods(cors::AllowMethods::mirror_request())
     .allow_headers(cors::AllowHeaders::mirror_request())
     .allow_credentials(true)
@@ -252,21 +290,42 @@ mod tests
     (admin_user, login_response.access_token)
   }
 
-  #[tokio::test]
-  async fn test_cors_any_origin_allows_credentials()
+  // Preflight for the token exchange from the given origin, with CORS_ORIGINS set to `origins`
+  async fn preflight(origins: &str, origin: &str) -> axum::http::HeaderMap
   {
     let state = state::test().await;
-    let config = model::Config { cors_origins: "*".to_string(), ..state.config().clone() };
+    let config = model::Config { cors_origins: origins.to_string(), ..state.config().clone() };
     let app = init(Arc::new(state::State::new(config, state.db().clone())));
 
     let req = Request::builder().method(Method::OPTIONS).uri("/api/devices/token")
-      .header(header::ORIGIN, "http://localhost:5555")
+      .header(header::ORIGIN, origin)
       .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
       .body(Body::empty()).unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    let headers = res.headers();
+    app.oneshot(req).await.unwrap().headers().clone()
+  }
+
+  #[tokio::test]
+  async fn test_cors_any_origin_never_allows_credentials()
+  {
+    let headers = preflight("*", "https://evil.example.com").await;
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS).is_none());
+
+    // Listing other origins next to `*` doesn't bring credentials back
+    let headers = preflight("http://localhost:5555, *", "http://localhost:5555").await;
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS).is_none());
+  }
+
+  #[tokio::test]
+  async fn test_cors_listed_origin_allows_credentials()
+  {
+    let headers = preflight("http://localhost:5555", "http://localhost:5555").await;
     assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "http://localhost:5555");
     assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+
+    let headers = preflight("http://localhost:5555", "https://evil.example.com").await;
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
   }
 
   #[tokio::test]
@@ -278,6 +337,32 @@ mod tests
       .body(Body::empty()).unwrap();
     let res = init(state::test().await).oneshot(req).await.unwrap();
     assert!(res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+  }
+
+  #[tokio::test]
+  async fn test_security_headers_on_every_response()
+  {
+    let state = state::test().await;
+    let app = init(state);
+    let requests = [
+      Request::builder().uri("/api/health").body(Body::empty()).unwrap(),             // API reply
+      Request::builder().uri("/index.html").body(Body::empty()).unwrap(),             // web app
+      Request::builder().method(Method::POST).uri("/api/users")                        // error
+        .header(header::CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap(),
+    ];
+    for req in requests {
+      let uri = req.uri().to_string();
+      let res = app.clone().oneshot(req).await.unwrap();
+      let headers = res.headers();
+      let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+      assert!(csp.contains("default-src 'self';"), "{uri}");
+      assert!(csp.contains("script-src 'self' 'wasm-unsafe-eval';"), "{uri}");
+      assert!(csp.contains("frame-ancestors 'none'"), "{uri}");
+      assert!(!csp.contains("  "), "{uri}: {csp}");
+      assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{uri}");
+      assert_eq!(headers[header::REFERRER_POLICY], "no-referrer", "{uri}");
+      assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY", "{uri}");
+    }
   }
 
   #[test]

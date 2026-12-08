@@ -30,3 +30,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/fonts/roboto/OFL.txt
+
+  # Bundled so the web app doesn't download Roboto from fonts.gstatic.com, which the server's
+  # Content-Security-Policy blocks. The web engine only skips that download for a family named Roboto.
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/roboto/Roboto-Regular.ttf
+        - asset: assets/fonts/roboto/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/roboto/Roboto-Bold.ttf
+          weight: 700

@@ -19,6 +19,12 @@ pub struct Config {
   /// allows only the server's own web app
   #[serde(default)]
   pub cors_origins: String,
+
+  /// Rate limit clients by the last address in `X-Forwarded-For` instead of the connecting one.
+  /// Turn on only when the server is reachable solely through a reverse proxy that appends the
+  /// client's address to that header, since otherwise clients could pick their own address.
+  #[serde(default)]
+  pub trust_proxy: bool,
 }
 
 fn default_auth_required() -> bool
@@ -39,6 +45,7 @@ impl Config {
       rust_log: LevelFilter::Off,
       auth_required: false,
       cors_origins: String::new(),
+      trust_proxy: false,
     }
   }
 }
@@ -63,5 +70,15 @@ mod tests
 
     let config: Config = envy::from_iter(vars(&[("AUTH_REQUIRED", "false")])).unwrap();
     assert!(!config.auth_required);
+  }
+
+  #[test]
+  fn test_trust_proxy_defaults_off()
+  {
+    let config: Config = envy::from_iter(vars(&[])).unwrap();
+    assert!(!config.trust_proxy);
+
+    let config: Config = envy::from_iter(vars(&[("TRUST_PROXY", "true")])).unwrap();
+    assert!(config.trust_proxy);
   }
 }
