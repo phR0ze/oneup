@@ -1,4 +1,5 @@
-use sqlx::SqlitePool;
+// AssertSqlSafe: dynamic SQL here only splices fixed fragments; values are always bound
+use sqlx::{AssertSqlSafe, SqlitePool};
 use regex;
 use axum::http::StatusCode;
 use crate::{ errors, model };
@@ -141,7 +142,7 @@ pub async fn fetch_all(db: &SqlitePool, filter: model::Filter) ->
       LEFT JOIN user_role ON user.id = user_role.user_id
       LEFT JOIN role ON role.id = user_role.role_id
       {where_clause} ORDER BY LOWER(user.username)"#);
-    let mut query = sqlx::query_as::<_, model::User>(&query_str);
+    let mut query = sqlx::query_as::<_, model::User>(AssertSqlSafe(query_str));
     if let Some(role_id) = filter.role_id {
       query = query.bind(role_id);
     } else if let Some(role_name) = filter.role_name {
@@ -208,7 +209,8 @@ pub async fn fetch_by_handle(db: &SqlitePool, handle: &str) -> errors::Result<mo
 {
   let field = if handle.contains('@') { "email" } else { "username" };
 
-  let result = sqlx::query_as::<_, model::User>(&format!("SELECT * FROM user WHERE {field} = ?"))
+  let result = sqlx::query_as::<_, model::User>(
+    AssertSqlSafe(format!("SELECT * FROM user WHERE {field} = ?")))
     .bind(handle).fetch_one(db).await;
   match result {
     Ok(user) => Ok(user),

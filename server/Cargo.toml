@@ -40,7 +40,7 @@ tower-http = { version = "0.6.6", features = ["cors", "trace", "fs"] }
 http-body-util = "0.1.0"
 
 [dependencies.sqlx]
-version = "0.8.6"
+version = "0.9.1"
 default-features = false
 features = [
   "chrono",
@@ -48,8 +48,7 @@ features = [
   "macros",
   "migrate",
   "runtime-tokio",
-  "sqlite",
-  "tls-rustls",
+  "sqlite-bundled",
 ]
 
 [dev-dependencies]

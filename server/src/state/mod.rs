@@ -294,6 +294,8 @@ mod tests
     assert_eq!(roles.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), vec![auth::ADMIN_ROLE]);
 
     // Without the admin role the last step fails after the user was inserted, which must be undone
+    // (the built-in role is protected, so drop that protection first)
+    sqlx::query("DROP TRIGGER protect_builtin_role_delete").execute(state.db()).await.unwrap();
     sqlx::query("DELETE FROM role WHERE name = ?").bind(auth::ADMIN_ROLE).execute(state.db()).await.unwrap();
     assert!(create_admin(state.db(), "admin3", "admin3@oneup.local", "password123").await.is_err());
     assert!(db::user::fetch_by_handle(state.db(), "admin3").await.is_err());

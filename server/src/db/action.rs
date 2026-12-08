@@ -1,4 +1,5 @@
-use sqlx::SqlitePool;
+// AssertSqlSafe: dynamic SQL here only splices fixed fragments; values are always bound
+use sqlx::{AssertSqlSafe, SqlitePool};
 use axum::http::StatusCode;
 use crate::{ errors, model };
 
@@ -105,7 +106,7 @@ pub async fn fetch_all(db: &SqlitePool, filter: model::Filter) ->
     // Get actions with the given filter
     let where_clause = filter.to_actions_where_clause(db).await?;
     let query_str = format!(r#"SELECT * FROM action {where_clause} ORDER BY LOWER(desc)"#);
-    let mut query = sqlx::query_as::<_, model::Action>(&query_str);
+    let mut query = sqlx::query_as::<_, model::Action>(AssertSqlSafe(query_str));
     if let Some(approved) = filter.approved {
       query = query.bind(approved);
     }

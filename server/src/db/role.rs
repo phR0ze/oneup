@@ -121,6 +121,7 @@ pub async fn fetch_all(db: &SqlitePool) -> errors::Result<Vec<model::Role>>
 /// Update a role in the database
 /// 
 /// - only the name field can be updated
+/// - error on renaming a built-in role
 /// - error on not found
 /// - error on other SQL errors
 /// 
@@ -134,6 +135,7 @@ pub async fn update_by_id(db: &SqlitePool, id: i64, name: &str) -> errors::Resul
 
   // Update role name if changed
   if role.name != name {
+    validate_not_builtin(&role, "rename")?;
     validate_name_given(&name)?;
 
     // Update role in database
@@ -150,6 +152,8 @@ pub async fn update_by_id(db: &SqlitePool, id: i64, name: &str) -> errors::Resul
 
 /// Delete a role in the database
 /// 
+/// - error on built-in role
+/// - error on not found
 /// - error on other SQL errors
 /// 
 /// #### Parameters
@@ -157,18 +161,25 @@ pub async fn update_by_id(db: &SqlitePool, id: i64, name: &str) -> errors::Resul
 /// - ***id*** - the ID of the role to delete
 pub async fn delete_by_id(db: &SqlitePool, id: i64) -> errors::Result<()>
 {
-  // Don't allow deletion of the admin role
-  if id == 1 {
-    let msg = format!("Cannot delete 'admin' role");
-    log::warn!("{msg}");
-    return Err(errors::Error::http(StatusCode::UNPROCESSABLE_ENTITY, &msg));
-  }
+  validate_not_builtin(&fetch_by_id(db, id).await?, "delete")?;
 
   let result = sqlx::query(r#"DELETE from role WHERE id = ?"#).bind(id).execute(db).await;
   if let Err(e) = result {
     let msg = format!("Error deleting role with id '{id}'");
     log::error!("{msg}");
     return Err(errors::Error::from_sqlx(e, &msg));
+  }
+  Ok(())
+}
+
+// Built-in roles grant permissions by name, so renaming or deleting one would hand them to
+// another role or lock everyone out
+fn validate_not_builtin(role: &model::Role, verb: &str) -> errors::Result<()>
+{
+  if role.builtin {
+    let msg = format!("Cannot {verb} built-in role '{}'", role.name);
+    log::warn!("{msg}");
+    return Err(errors::Error::http(StatusCode::UNPROCESSABLE_ENTITY, &msg));
   }
   Ok(())
 }
@@ -211,11 +222,48 @@ mod tests
 
     let err = delete_by_id(state.db(), 1).await.unwrap_err().to_http();
     assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(err.msg, format!("Cannot delete 'admin' role"));
+    assert_eq!(err.msg, format!("Cannot delete built-in role 'admin'"));
 
     let role = fetch_by_id(state.db(), 1).await.unwrap();
     assert_eq!(role.id, 1);
     assert_eq!(role.name, "admin");
+    assert!(role.builtin);
+  }
+
+  #[tokio::test]
+  async fn test_update_failure_on_builtin()
+  {
+    let state = state::test().await;
+
+    let err = update_by_id(state.db(), 1, "renamed").await.unwrap_err().to_http();
+    assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err.msg, format!("Cannot rename built-in role 'admin'"));
+
+    // Saving the unchanged name is a no-op, not an error
+    update_by_id(state.db(), 1, "admin").await.unwrap();
+    assert_eq!(fetch_by_id(state.db(), 1).await.unwrap().name, "admin");
+  }
+
+  #[tokio::test]
+  async fn test_builtin_roles_protected_in_db()
+  {
+    let state = state::test().await;
+    let id = insert(state.db(), "role1").await.unwrap();
+
+    // Built-in roles can't be renamed or deleted, and no role can be made built-in
+    for sql in ["UPDATE role SET name = 'renamed' WHERE id = 1", "UPDATE role SET builtin = 0 WHERE id = 1",
+      "DELETE FROM role WHERE id = 1"] {
+      assert!(sqlx::query(sql).execute(state.db()).await.is_err(), "{sql}");
+    }
+    assert!(sqlx::query("UPDATE role SET builtin = 1 WHERE id = ?").bind(id).execute(state.db()).await.is_err());
+
+    // Nor can another role take the built-in role's name
+    assert!(update_by_id(state.db(), id, "admin").await.is_err());
+    assert!(insert(state.db(), "admin").await.is_err());
+
+    let role = fetch_by_id(state.db(), 1).await.unwrap();
+    assert_eq!((role.name.as_str(), role.builtin), ("admin", true));
+    assert!(!fetch_by_id(state.db(), id).await.unwrap().builtin);
   }
 
   #[tokio::test]

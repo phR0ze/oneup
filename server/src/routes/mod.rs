@@ -3,7 +3,8 @@
  */
 use std::{sync::Arc, time::Duration};
 use axum::{
-  extract::Request, http::header, middleware, response::Response, routing::{get, post, put}, Router
+  body::{Body, HttpBody}, extract::Request, http::header, middleware, response::Response,
+  routing::{get, post, put}, Router
 };
 use tower_http::{
   cors, trace::TraceLayer, services::ServeDir,
@@ -148,58 +149,56 @@ fn is_sensitive(path: &str) -> bool
   SENSITIVE_PATHS.iter().any(|p| path == *p || path.starts_with(&format!("{p}/")))
 }
 
+// Largest body the logger buffers. Bigger or unsized (streamed) bodies pass through unread, so a
+// client can't make the server hold an unbounded body in memory just because debug logging is on.
+const MAX_LOGGED_BODY: u64 = 64 * 1024;
+
 async fn log_bodies_on_debug(request: Request, next: middleware::Next) -> Response {
   if is_sensitive(request.uri().path()) {
     tracing::debug!("Bodies not logged for sensitive endpoint");
     return next.run(request).await;
   }
-
-  // Log request body if present
-  if tracing::enabled!(tracing::Level::DEBUG) {
-    let (parts, body) = request.into_parts();
-    let bytes = match body.collect().await {
-      Ok(collected) => collected.to_bytes(),
-      Err(_) => {
-        tracing::debug!("Failed to collect request body");
-        let request = Request::from_parts(parts, axum::body::Body::empty());
-        let response = next.run(request).await;
-        return response;
-      }
-    };
-    
-    if !bytes.is_empty() {
-      if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-        tracing::debug!("Request body: {}", json);
-      } else {
-        tracing::debug!("Request body (non-JSON): {} bytes", bytes.len());
-      }
-    }
-    
-    let request = Request::from_parts(parts, bytes.into());
-    let response = next.run(request).await;
-    
-    // Log response body if present
-    let (parts, body) = response.into_parts();
-    let bytes = match body.collect().await {
-      Ok(collected) => collected.to_bytes(),
-      Err(_) => {
-        tracing::debug!("Failed to collect response body");
-        return Response::from_parts(parts, axum::body::Body::empty());
-      }
-    };
-    
-    if !bytes.is_empty() {
-      if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-        tracing::debug!("Response body: {}", json);
-      } else {
-        tracing::debug!("Response body (non-JSON): {} bytes", bytes.len());
-      }
-    }
-    
-    Response::from_parts(parts, bytes.into())
-  } else {
-    next.run(request).await
+  if !tracing::enabled!(tracing::Level::DEBUG) {
+    return next.run(request).await;
   }
+
+  let (parts, body) = request.into_parts();
+  let request = Request::from_parts(parts, log_body("Request", body).await);
+  let response = next.run(request).await;
+
+  let (parts, body) = response.into_parts();
+  Response::from_parts(parts, log_body("Response", body).await)
+}
+
+// Logs a body of known size up to `MAX_LOGGED_BODY` and returns it for the next layer
+async fn log_body(kind: &str, body: Body) -> Body
+{
+  match body.size_hint().upper() {
+    Some(0) => return body,
+    Some(size) if size <= MAX_LOGGED_BODY => {},
+    Some(size) => {
+      tracing::debug!("{kind} body not logged: {size} bytes");
+      return body;
+    },
+    None => {
+      tracing::debug!("{kind} body not logged: unknown size");
+      return body;
+    },
+  }
+
+  let bytes = match body.collect().await {
+    Ok(collected) => collected.to_bytes(),
+    Err(_) => {
+      tracing::debug!("Failed to collect {kind} body");
+      return Body::empty();
+    }
+  };
+  if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+    tracing::debug!("{kind} body: {json}");
+  } else {
+    tracing::debug!("{kind} body (non-JSON): {} bytes", bytes.len());
+  }
+  Body::from(bytes)
 }
 
 // -------------------------------------------------------------------------------------------------

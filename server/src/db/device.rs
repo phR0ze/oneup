@@ -1,5 +1,6 @@
 use axum::http::StatusCode;
-use sqlx::SqlitePool;
+// AssertSqlSafe: dynamic SQL here only splices fixed fragments; values are always bound
+use sqlx::{AssertSqlSafe, SqlitePool};
 use crate::{ errors, model, security::auth };
 
 // Columns of the device table safe to return, i.e. without the token hash
@@ -229,7 +230,7 @@ pub async fn exists(db: &SqlitePool, id: i64) -> errors::Result<bool>
 pub async fn fetch_by_id(db: &SqlitePool, id: i64) -> errors::Result<model::Device>
 {
   let result = sqlx::query_as::<_, model::Device>(
-    &format!(r#"SELECT {DEVICE_COLUMNS} FROM device WHERE id = ?"#))
+    AssertSqlSafe(format!(r#"SELECT {DEVICE_COLUMNS} FROM device WHERE id = ?"#)))
     .bind(id).fetch_one(db).await;
   match result {
     Ok(device) => Ok(device),
@@ -253,7 +254,7 @@ pub async fn fetch_by_id(db: &SqlitePool, id: i64) -> errors::Result<model::Devi
 pub async fn fetch_all(db: &SqlitePool) -> errors::Result<Vec<model::Device>>
 {
   let result = sqlx::query_as::<_, model::Device>(
-    &format!(r#"SELECT {DEVICE_COLUMNS} FROM device ORDER BY created_at, id"#))
+    AssertSqlSafe(format!(r#"SELECT {DEVICE_COLUMNS} FROM device ORDER BY created_at, id"#)))
     .fetch_all(db).await;
   match result {
     Ok(devices) => Ok(devices),

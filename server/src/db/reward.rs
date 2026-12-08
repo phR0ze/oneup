@@ -1,4 +1,5 @@
-use sqlx::SqlitePool;
+// AssertSqlSafe: dynamic SQL here only splices fixed fragments; values are always bound
+use sqlx::{AssertSqlSafe, SqlitePool};
 use crate::{ errors, model };
 
 /// Insert a new reward into the database
@@ -127,7 +128,7 @@ pub async fn sum_by_filter(db: &SqlitePool, filter: model::Filter) -> errors::Re
 {
   let where_clause = filter.to_rewards_where_clause(db).await?;
   let query_str = format!("SELECT SUM(value) as total FROM reward {where_clause}");
-  let mut query = sqlx::query_as::<_, (Option<i64>,)>(&query_str);
+  let mut query = sqlx::query_as::<_, (Option<i64>,)>(AssertSqlSafe(query_str));
   
   if let Some(user_id) = filter.user_id {
     query = query.bind(user_id);

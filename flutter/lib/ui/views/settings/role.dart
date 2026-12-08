@@ -39,9 +39,10 @@ class RoleView extends StatelessWidget {
                 return ListTile(
                   leading: const Icon(size: 30, Icons.badge),
                   title: Text(role.name, style: textStyle),
-                  subtitle: Text('Id: ${role.id},  Created: ${role.createdAt.toLocal().toString()},  Updated: ${role.updatedAt.toLocal().toString()}'),
+                  subtitle: Text('Id: ${role.id},  ${role.builtin ? 'Built-in,  ' : ''}Created: ${role.createdAt.toLocal().toString()},  Updated: ${role.updatedAt.toLocal().toString()}'),
 
-                  onTap: () => showDialog<String>(context: context,
+                  // Built-in roles can't be renamed or deleted
+                  onTap: role.builtin ? null : () => showDialog<String>(context: context,
                     builder: (dialogContext) => InputView(
                       title: 'Edit Role',
                       inputLabel: 'Role Name',
@@ -52,7 +53,7 @@ class RoleView extends StatelessWidget {
                       },
                     ),
                   ),
-                  trailing: IconButton(
+                  trailing: role.builtin ? const Icon(Icons.lock) : IconButton(
                     icon: const Icon(Icons.delete, color: Colors.red),
                     onPressed: () async {
                       await state.removeRole(context, role.id);

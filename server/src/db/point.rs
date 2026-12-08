@@ -1,4 +1,5 @@
-use sqlx::SqlitePool;
+// AssertSqlSafe: dynamic SQL here only splices fixed fragments; values are always bound
+use sqlx::{AssertSqlSafe, SqlitePool};
 use crate::{ errors, model };
 
 /// Insert a new points entry into the database
@@ -80,7 +81,7 @@ pub async fn sum_by_filter(db: &SqlitePool, filter: model::Filter) -> errors::Re
 {
   let where_clause = filter.to_points_where_clause(db).await?;
   let query_str = format!("SELECT SUM(value) as total FROM point {where_clause}");
-  let mut query = sqlx::query_as::<_, (Option<i64>,)>(&query_str);
+  let mut query = sqlx::query_as::<_, (Option<i64>,)>(AssertSqlSafe(query_str));
   
   if let Some(user_id) = filter.user_id {
     query = query.bind(user_id);
@@ -121,7 +122,7 @@ pub async fn fetch_by_filter(db: &SqlitePool, filter: model::Filter)
 {
   let where_clause = filter.to_points_where_clause(db).await?;
   let query_str = format!("SELECT * FROM point {where_clause} ORDER BY created_at, id");
-  let mut query = sqlx::query_as::<_, model::Points>(&query_str);
+  let mut query = sqlx::query_as::<_, model::Points>(AssertSqlSafe(query_str));
   
   if let Some(user_id) = filter.user_id {
     query = query.bind(user_id);

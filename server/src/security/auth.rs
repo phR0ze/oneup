@@ -288,8 +288,8 @@ mod tests
   fn roles() -> Vec<model::Role>
   {
     vec![
-      model::Role { id: 1, name: "admin".to_string(), created_at: chrono::Utc::now().with_timezone(&chrono::Local), updated_at: chrono::Utc::now().with_timezone(&chrono::Local) },
-      model::Role { id: 2, name: "user".to_string(), created_at: chrono::Utc::now().with_timezone(&chrono::Local), updated_at: chrono::Utc::now().with_timezone(&chrono::Local) },
+      model::Role { id: 1, name: "admin".to_string(), builtin: true, created_at: chrono::Utc::now().with_timezone(&chrono::Local), updated_at: chrono::Utc::now().with_timezone(&chrono::Local) },
+      model::Role { id: 2, name: "user".to_string(), builtin: false, created_at: chrono::Utc::now().with_timezone(&chrono::Local), updated_at: chrono::Utc::now().with_timezone(&chrono::Local) },
     ]
   }
 

@@ -52,6 +52,7 @@ just install android [debug] # Build and install APK on the USB-connected device
 just run [server|chrome|android|mobile|image]  # Run dev targets or the Docker container
 just publish                 # Push image to ghcr.io/phr0ze/oneup
 just clean [build|images]    # Remove build output or dangling images
+just check deps              # Check Rust dependencies for security advisories (cargo-deny)
 ```
 
 ### Database
@@ -104,6 +105,7 @@ SQLite with tables: `user`, `password` (salt+hash), `role`, `user_role`, `action
 - Contributor (any paired device; open to anyone if `AUTH_REQUIRED` is turned off): reads, points and rewards, creating actions
 - Admin (JWT from the admin password, tied to the device it was entered on): users, passwords, roles, categories, editing actions, devices and pairing codes
 - Devices are never admins; removing a device revokes its tokens immediately
+- Admin is granted by the built-in `admin` role (`role.builtin`), which can't be renamed or deleted (enforced by DB triggers too)
 - Error responses: `{"message": "..."}` with appropriate HTTP status
 
 ## Code Patterns

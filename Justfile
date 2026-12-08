@@ -106,6 +106,22 @@ run target='image':
         ;;
     esac
 
+# Run checks: just check [deps]
+check target='deps':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{target}}" in
+      deps)
+        echo "{{cyan}}:: Checking Rust dependencies for security advisories...{{nc}}"
+        (cd server && cargo deny check advisories)
+        ;;
+      *)
+        echo "{{red}}Unknown check target: {{target}}{{nc}}"
+        echo "Usage: just check [deps]"
+        exit 1
+        ;;
+    esac
+
 # Publish the docker image to ghcr.io
 publish:
     @echo "{{cyan}}:: Publishing image on Github...{{nc}}"

@@ -126,6 +126,7 @@
         cargo                 # Rust build tooling
         rustc                 # Ensure we have Rust 1.86 or newer available
         sqlx-cli              # SQLx command line tool
+        cargo-deny            # Dependency advisory checks (just check deps)
 
         # Flutter dependencies
         flutter         # Flutter 3.47 or newer

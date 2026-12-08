@@ -8,6 +8,7 @@ abstract class Role with _$Role {
   const factory Role({
     required int id,
     required String name,
+    @Default(false) bool builtin,
     @JsonKey(name: 'created_at') required DateTime createdAt,
     @JsonKey(name: 'updated_at') required DateTime updatedAt,
   }) = _Role;
