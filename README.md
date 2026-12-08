@@ -147,7 +147,8 @@ A named volume picks up the right owner on its own. A host directory must be wri
    $ just bump minor   # or: patch, major
    ```
 
-4. Build and publish the image as `:<version>` and `:latest`, then tag the commit `v<version>`
+4. Build the image and Android APK, publish the image as `:<version>` and `:latest`, then tag the
+   commit `v<version>`; the APK is left at `build/oneup-release.apk`
    ```bash
    $ just release      # refuses with uncommitted changes or an already tagged version
    ```

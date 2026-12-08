@@ -168,18 +168,21 @@ publish:
     podman push ghcr.io/phr0ze/oneup:{{version}}
     podman push ghcr.io/phr0ze/oneup:latest
 
-# Build the web app and image from a clean, untagged version, publish it and tag it v<version>
+# Build the web app, image and Android APK from a clean, untagged version, publish the image and tag it v<version>
 release:
     #!/usr/bin/env bash
     set -euo pipefail
     [[ -z "$(git status --porcelain)" ]] || { echo "{{red}}Commit or stash changes before releasing{{nc}}"; exit 1; }
     ! git rev-parse -q --verify "refs/tags/v{{version}}" >/dev/null \
       || { echo "{{red}}v{{version}} is already released; run 'just bump' first{{nc}}"; exit 1; }
+    # Build everything before publishing anything, so a failed build publishes nothing
     {{just}} build web
     {{just}} build image
+    {{just}} build android
     {{just}} publish
     git tag "v{{version}}"
     echo "{{green}}:: Released ghcr.io/phr0ze/oneup:{{version}}, tagged v{{version}} locally{{nc}}"
+    echo " > APK at {{cyan}}build/oneup-release.apk{{nc}}"
     echo " > Update the digest and hash pinned in nixos-config from:"
     echo "   {{cyan}}nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/phr0ze/oneup --image-tag {{version}}{{nc}}"
 

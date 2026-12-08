@@ -2,6 +2,7 @@
 
 ### 0.2.1
 * 2026.12.08 - Simpler pairing prompt text
+* 2026.12.08 - `just release` also builds the Android APK
 
 ### 0.2.0
 * 2026.12.08 - One version for the server, image and app; images published as `:<version>` and `:latest`
