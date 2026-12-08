@@ -88,26 +88,31 @@ This runs the image hardened (see below) on `http://127.0.0.1:8080` with `db/` a
 ### Run hardened
 The image runs as the unprivileged user `65532:65532` on port `8080`, and only `/app/data` is
 writable. Run it with a read-only root filesystem, no capabilities and a memory cap, and reach it
-only through your reverse proxy's network rather than publishing a host port:
+only through your reverse proxy's network rather than publishing a host port. The only writable
+paths, `/tmp` and the data volume, are mounted `noexec`, and `--read-only-tmpfs=false` drops the
+exec-able `/run` and `/var/tmp` podman otherwise adds, so a dropped binary can't be run:
 
 ```bash
 $ podman network create proxy        # once; attach your reverse proxy to it too
 $ podman run -d --name oneup --network proxy \
-    --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    --read-only --read-only-tmpfs=false --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
     --cap-drop=ALL --security-opt=no-new-privileges \
     --memory=256m --pids-limit=128 \
-    -v oneup-data:/app/data ghcr.io/phr0ze/oneup:latest
+    -v oneup-data:/app/data:noexec,nosuid,nodev ghcr.io/phr0ze/oneup:latest
 ```
 
 The proxy then forwards to `http://oneup:8080`. If you must publish a port, bind it to loopback,
-e.g. `-p 127.0.0.1:8080:8080`.
+e.g. `-p 127.0.0.1:8080:8080`. Prefer rootless podman, so a container escape lands as an
+unprivileged user rather than root.
 
 Setup, login and pairing are rate limited per client (10 a minute) and across all clients (30 a
 minute). The device token exchange has its own per-client budget (20 a minute) and no global one,
 so failed logins can't stop devices from renewing their sessions. Behind a reverse proxy every
 client has the proxy's address, so set `TRUST_PROXY=true` to key on the address the proxy appends
 to `X-Forwarded-For` instead. Only do that when the server can't be reached except through the
-proxy, or clients could fake it.
+proxy, or clients could fake it. With more than one proxy in front (e.g. a tunnel into Caddy), the
+last one appends the hop before it rather than the client, so have it send only the client address
+it resolved, e.g. Caddy's `header_up X-Forwarded-For {client_ip}` with `trusted_proxies` set.
 Password hashing runs at most two at a time (64 MiB each), so the 256 MiB cap holds under load.
 
 Every response carries a strict Content-Security-Policy (`'self'` only, `frame-ancestors 'none'`),

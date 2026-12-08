@@ -95,10 +95,14 @@ run target='image':
         ;;
       image)
         echo "{{cyan}}:: Running docker image...{{nc}}"
-        # keep-id maps your user to the container's so it can write the bind-mounted db/
-        podman run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+        # keep-id maps your user to the container's so it can write the bind-mounted db/. The only
+        # writable paths (/tmp and db/) are noexec, and --read-only-tmpfs=false drops podman's
+        # default exec-able /run and /var/tmp tmpfs, so nothing dropped in can be run
+        podman run --rm --read-only --read-only-tmpfs=false \
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+          --cap-drop=ALL --security-opt=no-new-privileges \
           --memory=256m --pids-limit=128 --userns=keep-id:uid=65532,gid=65532 \
-          -v "{{project_path}}/db:/app/data" -p 127.0.0.1:8080:8080 oneup
+          -v "{{project_path}}/db:/app/data:noexec,nosuid,nodev" -p 127.0.0.1:8080:8080 oneup
         ;;
       *)
         echo "{{red}}Unknown run target: {{target}}{{nc}}"
