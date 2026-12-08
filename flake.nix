@@ -10,8 +10,8 @@
     nixpkgs.url = "github:nixos/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
     # flake-utils from 2024.11.13
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
-    # include generated files being ignored by .gitignore.
-    # Must be an absolute path so using Justfile to substitute here
+    # The gitignored web build in server/web. Flakes need an absolute path for it, so `just build`
+    # passes it with --override-input instead of writing it here; PROJECT_PATH is a placeholder.
     webDir = { url = "path:PROJECT_PATH/server/web"; flake = false; };
   };
   outputs = { self, nixpkgs, flake-utils, webDir, ... }: flake-utils.lib.eachDefaultSystem (system: let

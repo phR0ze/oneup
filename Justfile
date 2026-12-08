@@ -211,13 +211,7 @@ clean target='build':
         ;;
     esac
 
-# Run `nix build .#<target>` with the project path injected into the flake. The flake needs an
-# absolute path for the gitignored server/web input; the original flake files are always restored.
+# Run `nix build .#<target>`, pointing the flake's webDir input at the gitignored server/web on the
+# command line, so the absolute project path is never written into flake.nix or flake.lock
 _nix-build target:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    backup=$(mktemp -d)
-    cp flake.nix flake.lock "$backup/"
-    trap 'cp "$backup/flake.nix" "$backup/flake.lock" . && rm -rf "$backup"' EXIT
-    sed -i 's|PROJECT_PATH|{{project_path}}|g' flake.nix
-    nix build .#{{target}}
+    nix build .#{{target}} --override-input webDir "path:{{project_path}}/server/web" --no-write-lock-file

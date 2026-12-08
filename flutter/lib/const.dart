@@ -15,7 +15,7 @@ class Const {
   static const titlesColor = Colors.black;
 
   // Assets
-  static const assetAppImage = 'assets/images/one-up-100.png';
+  static const assetAppImage = 'assets/images/one-up.png';
   static const assetAppArrowImage = 'assets/images/arrow-50.png';
   static const assetCurlyBraceImage = 'assets/images/curly-brace-130.png';
 

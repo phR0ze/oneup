@@ -2,6 +2,7 @@
 
 ### 0.2.2
 * 2026.12.08 - OneUp mushroom as the Android and web app icon; app named OneUp
+* 2026.12.08 - Sharper OneUp logo in the app
 
 ### 0.2.1
 * 2026.12.08 - Simpler pairing prompt text
