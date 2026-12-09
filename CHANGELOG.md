@@ -1,5 +1,8 @@
 ## Changelog
 
+### 0.2.4
+* 2026.12.08 - Android back button goes back like the in-app back arrow, or closes the menu, instead of closing the app
+
 ### 0.2.3
 * 2026.12.08 - This Device first in Settings, its icon aligned with the others
 

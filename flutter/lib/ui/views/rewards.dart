@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../const.dart';
 import '../../providers/appstate.dart';
 import '../../utils/utils.dart';
+import '../widgets/back_handler.dart';
 import '../widgets/user_tile.dart';
 import '../widgets/input.dart';
 import '../../model/user.dart';
@@ -38,13 +39,12 @@ class _RewardsViewState extends State<RewardsView> {
     final mobile = utils.isMobile(MediaQuery.of(context).size.width);
     final mobileRightPad = mobile ? 19.0 : 0.0;
 
-    return Focus(
+    void onBack() => state.setCurrentView(const RangeView(range: Range.today));
+
+    return BackHandler(onBack: onBack, child: Focus(
       focusNode: _focusNode,
       autofocus: true,
-      onKeyEvent: (_, event) {
-        return utils.onEscapeKey(context, event,
-          () => state.setCurrentView(const RangeView(range: Range.today)));
-      },
+      onKeyEvent: (_, event) => utils.onEscapeKey(context, event, onBack),
       child: FutureBuilder<List<User>>(
         future: state.getUsersWithoutAdminRole(context),
         builder: (context, snapshot) {
@@ -116,7 +116,7 @@ class _RewardsViewState extends State<RewardsView> {
           );
         },
       ),
-    );
+    ));
   }
 }
 

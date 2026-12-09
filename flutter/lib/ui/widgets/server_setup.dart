@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../const.dart';
 import '../../providers/appstate.dart';
 import '../../utils/utils.dart';
+import 'back_handler.dart';
 import 'pairing.dart';
 
 /// Shown in place of the normal views until this app is connected: on first launch, when the
@@ -350,7 +351,9 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     };
 
     // The scaffold lets snackbars show above the dialog; it's transparent to see through
-    return Scaffold(
+    return BackHandler(
+      onBack: canGoBack && !_busy ? () => setState(() => _step = _Step.address) : null,
+      child: Scaffold(
       backgroundColor: Colors.transparent,
       body: KeyboardListener(
         focusNode: _focus,
@@ -424,6 +427,6 @@ class _ConnectDialogState extends State<_ConnectDialog> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

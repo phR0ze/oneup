@@ -8,8 +8,16 @@ import 'views/rewards.dart';
 import 'widgets/appbar.dart' as appbar;
 import 'widgets/server_setup.dart';
 
-class Layout extends StatelessWidget {
+class Layout extends StatefulWidget {
   const Layout({super.key});
+
+  @override
+  State<Layout> createState() => _LayoutState();
+}
+
+class _LayoutState extends State<Layout> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  var _drawerOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +29,16 @@ class Layout extends StatelessWidget {
         final mobile = utils.isMobile(constraints.maxWidth);
         final hPadding = mobile ? 24.0 : utils.contentPadding(constraints) + 20;
 
-        return Scaffold(
+        // Claim the back button while the drawer is open so it closes the drawer. Flutter doesn't
+        // report the drawer as able to handle back, so Android's predictive back closes the app.
+        return PopScope(
+          canPop: !_drawerOpen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _scaffoldKey.currentState?.closeDrawer();
+          },
+          child: Scaffold(
+          key: _scaffoldKey,
+          onDrawerChanged: (open) => setState(() => _drawerOpen = open),
           appBar: appbar.build(context, constraints, mobile),
           drawer: mobile ? appbar.buildDrawer(context) : null,
           // Keep content clear of the navigation bar and display cutouts; the app bar
@@ -43,7 +60,7 @@ class Layout extends StatelessWidget {
               ServerStatus.ready => view,
             },
           )),
-        );
+        ));
       }
     );
   }

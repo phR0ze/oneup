@@ -6,6 +6,7 @@ import '../../model/category.dart';
 import '../../providers/appstate.dart';
 import '../../utils/utils.dart';
 import '../widgets/action_widget.dart' as widget;
+import '../widgets/back_handler.dart';
 import '../widgets/user_tile.dart';
 import 'points.dart';
 import '../../model/user.dart';
@@ -53,16 +54,13 @@ class RangeView extends StatelessWidget {
     // widget itself reaches the screen edge and the scrollbar appears there.
     final mobileRightPad = mobile ? 19.0 : 0.0;
 
-    return Focus(
+    // Non-today ranges go back to today, the same as Escape; back on today leaves the app
+    void Function()? onBack = range == Range.today
+      ? null : () => state.setCurrentView(const RangeView(range: Range.today));
+
+    return BackHandler(onBack: onBack, child: Focus(
       autofocus: true,
-      onKeyEvent: (_, event) {
-        if (range != Range.today) {
-          return utils.onEscapeKey(context, event,
-            () => state.setCurrentView(const RangeView(range: Range.today)));
-        } else {
-          return KeyEventResult.ignored;
-        }
-      },
+      onKeyEvent: (_, event) => utils.onEscapeKey(context, event, onBack),
       child: FutureBuilder<List<dynamic>>(
         future: Future.wait([
           state.getUsersWithoutAdminRole(context),
@@ -260,7 +258,7 @@ class RangeView extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../utils/utils.dart';
+import 'back_handler.dart';
 
 /// Section provides a content container with:
 /// - title
@@ -69,7 +70,9 @@ class _SectionState extends State<Section> {
       builder: (context, constraints) {
       final mobile = utils.isMobile(constraints.maxWidth);
 
-      return Focus(
+      return BackHandler(
+      onBack: widget.onEscapeKey,
+      child: Focus(
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: (_, event) {
@@ -161,7 +164,7 @@ class _SectionState extends State<Section> {
             widget.trailing!
         ],
       ),
-    );
+    ));
     });
   }
 }
